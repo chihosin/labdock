@@ -1,0 +1,254 @@
+mod rfc2217;
+use crate::{Result, connect, request, wire};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use clap::{Args, ValueEnum};
+use serde_json::json;
+use std::{collections::BTreeMap, time::Duration};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::{interval, timeout},
+};
+use tokio_serial::{SerialPort, SerialStream};
+use uuid::Uuid;
+
+#[derive(Clone, ValueEnum)]
+pub enum Mode {
+    Serial,
+    Debug,
+}
+
+#[derive(Args)]
+pub struct Bridge {
+    mode: Mode,
+    interface: Option<String>,
+    #[arg(long, default_value_t = 0)]
+    port: u16,
+    #[arg(long)]
+    pty: bool,
+    #[arg(
+        long,
+        conflicts_with = "pty",
+        help = "Expose one loopback RFC 2217 serial client with remote DTR/RTS control"
+    )]
+    rfc2217: bool,
+    #[command(flatten)]
+    line: crate::console::Line,
+    #[arg(long)]
+    target: Option<String>,
+    #[arg(long,requires="grant",value_parser=clap::value_parser!(u8).range(0..=1))]
+    core: Option<u8>,
+    #[arg(long, help = "Open one approved physical debug session")]
+    grant: Option<Uuid>,
+    #[command(flatten)]
+    policy: crate::debug::arm::Policy,
+}
+
+impl Bridge {
+    pub async fn run(
+        self,
+        address: &str,
+        controller: String,
+        profile: crate::console::Profile,
+    ) -> Result<()> {
+        let interface = self
+            .interface
+            .or_else(|| profile.interface.clone())
+            .ok_or("missing interface")?;
+        let serial = matches!(self.mode, Mode::Serial);
+        if self.rfc2217 && !serial {
+            return Err("RFC 2217 requires serial".into());
+        }
+        if self.pty && (!serial || self.port != 0) {
+            return Err("invalid PTY mode".into());
+        }
+        let listener = if self.pty {
+            None
+        } else {
+            Some(TcpListener::bind(("127.0.0.1", self.port)).await?)
+        };
+        if let Some(grant) = self.grant {
+            if serial {
+                return Err("debug grant requires bridge debug".into());
+            }
+            return crate::debug::control::run(
+                address,
+                controller,
+                interface,
+                (
+                    &self.target.or(profile.target).ok_or("missing target")?,
+                    self.core,
+                ),
+                grant,
+                self.policy,
+                listener,
+            )
+            .await;
+        }
+        let inventory = request(address, json!({"op":"list","v":1})).await?;
+        let mut msg = if serial {
+            if !inventory["features"]
+                .as_array()
+                .is_some_and(|f| f.iter().any(|v| v == "serial_close_on_gap"))
+            {
+                return Err("unsupported: serial_close_on_gap".into());
+            }
+            let mut msg = json!({"op":"serial","v":1,"interface":interface,"controller":controller,"close_on_gap":true,"settings":self.line.settings(profile)?});
+            if inventory["fixture_only"] == false && !crate::console::pin(&mut msg, &inventory)? {
+                return Err("busy or offline".into());
+            }
+            msg
+        } else {
+            let target = self
+                .target
+                .or(profile.target)
+                .ok_or("explicit --target required")?;
+            if inventory["fixture_only"] != true
+                || !inventory["features"]
+                    .as_array()
+                    .is_some_and(|f| f.iter().any(|v| v == "fixture_rsp"))
+            {
+                return Err("unsupported: physical attach disabled".into());
+            }
+            json!({"op":"debug","v":1,"interface":interface,"controller":controller,"target":target})
+        };
+        if inventory["fixture_only"] == true {
+            let instance: Uuid = serde_json::from_value(inventory["instance_id"].clone())?;
+            if instance.is_nil() {
+                return Err("invalid instance".into());
+            }
+            msg["expected_instance_id"] = json!(instance);
+        }
+        if serial
+            && (self.rfc2217 || crate::serial::control::has_lines(&msg["settings"]))
+            && !inventory["features"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|s| s == "serial_control"))
+        {
+            return Err("server does not support serial control".into());
+        }
+        let telnet = if self.rfc2217 {
+            let listener = listener.as_ref().unwrap();
+            let port = listener.local_addr()?.port();
+            println!(
+                "{}",
+                json!({"host":"127.0.0.1","port":port,"url":format!("rfc2217://127.0.0.1:{port}"),"controller":controller})
+            );
+            let (client, _) = timeout(Duration::from_secs(60), listener.accept()).await??;
+            client.set_nodelay(true)?;
+            Some(client)
+        } else {
+            None
+        };
+        let mut remote = connect(address).await?;
+        wire::send(&mut remote, &msg).await?;
+        let ready = wire::receive(&mut remote, 30).await?;
+        if ready["event"] != "ready" {
+            return Err(ready.to_string().into());
+        }
+        if serial {
+            let state = wire::receive(&mut remote, 45).await?;
+            if state["event"] != "state" || state["state"] != "connected" {
+                return Err("offline".into());
+            }
+        }
+        if let Some(client) = telnet {
+            return rfc2217::serve(client, remote).await;
+        }
+        if let Some(listener) = listener {
+            println!(
+                "{}",
+                json!({"port":listener.local_addr()?.port(),"host":"127.0.0.1","controller":controller})
+            );
+            let accept = async move {
+                let (local, _) = timeout(Duration::from_secs(25), listener.accept()).await??;
+                local.set_nodelay(true)?;
+                Ok(local)
+            };
+            pipe(accept, remote, serial).await
+        } else {
+            let (master, slave) = SerialStream::pair()?;
+            let path = slave.name().ok_or("PTY has no slave name")?;
+            println!("{}", json!({"path":path,"controller":controller}));
+            pipe(std::future::ready(Ok(master)), remote, true).await
+        }
+    }
+}
+
+async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
+    open: impl Future<Output = Result<L>>,
+    mut remote: TcpStream,
+    serial: bool,
+) -> Result<()> {
+    tokio::pin!(open);
+    let mut local: Option<L> = None;
+    let mut buffered = Vec::new();
+    let (mut rx, mut tx) = remote.split();
+    let mut tick = interval(Duration::from_secs(10));
+    tick.tick().await;
+    let mut pending = BTreeMap::new();
+    let mut seq = 0u64;
+    let mut block = [0u8; 8192];
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    let result:Result<()>=async {
+        loop{
+            let incoming=wire::receive(&mut rx,45);
+            tokio::pin!(incoming);
+            let msg=loop{
+                tokio::select!{
+                    result=&mut incoming=>break result?,
+                    _=term.recv()=>return Ok(()),
+                    _=interrupt.recv()=>return Ok(()),
+                    _=tick.tick()=>{
+                        wire::send(&mut tx,&json!({"v":1,"op":"ping"})).await?;
+                    },
+                    opened=&mut open, if local.is_none()=>{
+                        let mut socket=opened?;
+                        timeout(Duration::from_secs(15),socket.write_all(&buffered)).await??;
+                        buffered.clear();
+                        local=Some(socket);
+                    }
+                    n=async {local.as_mut().unwrap().read(&mut block).await},if local.is_some() && pending.len()<8=>{
+                        let n=n?;
+                        if n==0{return Ok(())}
+                        seq+=1;
+                        if serial{pending.insert(seq,tokio::time::Instant::now());}
+                        wire::send(&mut tx,&json!({"v":1,"op":"write","id":seq,"data":STANDARD.encode(&block[..n])})).await?;
+                    }
+                }
+            };
+            match msg["event"].as_str(){
+                Some("pong")=>{},
+                Some("detached") if !serial=>return Ok(()),
+                Some("ack") if serial=>{
+                    let id=msg["id"].as_u64().ok_or("invalid ack")?;
+                    if pending.remove(&id).is_none(){return Err("unexpected ack".into())}
+                }
+                Some("data")=>{
+                    let field=msg["data"].as_str().filter(|s|s.len()<=65536).ok_or("invalid data")?;
+                    let data=STANDARD.decode(field)?;
+                    if let Some(socket)=local.as_mut(){
+                        timeout(Duration::from_secs(15),socket.write_all(&data)).await??;
+                    } else if buffered.len()+data.len()<=65536 {
+                        buffered.extend_from_slice(&data);
+                    } else {
+                        return Err("bridge input overflow before local connection".into());
+                    }
+                }
+                _=>return Err("stream closed or reception gap".into())
+            }
+            if pending.values().next().is_some_and(|t|t.elapsed()>Duration::from_secs(45)){
+                return Err("ack timeout".into())
+            }
+        }
+    }.await;
+    if !pending.is_empty() {
+        return Err("delivery_unknown".into());
+    }
+    result
+}
+
+pub fn controller(value: Option<String>) -> String {
+    value.unwrap_or_else(|| Uuid::new_v4().to_string())
+}

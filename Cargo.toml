@@ -1,0 +1,53 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "meshbus-labdock"
+repository = "https://github.com/chihosin/labdock"
+default-run = "labdock"
+version = "0.1.0-dev"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "labdock"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+ed25519-dalek = { version = "2.2", default-features = false, features = ["pkcs8"] }
+futures-core = "0.3"
+libc = "0.2"
+getrandom = "0.4"
+md-5 = "0.11"
+nusb = "0.2"
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8"] }
+ratatui = { version = "=0.30.2", default-features = false, features = ["std", "layout-cache"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.11"
+time = "0.3"
+tokio = { version = "1", features = ["io-util", "io-std", "macros", "net", "rt", "signal", "sync", "time", "fs", "process"] }
+tokio-serial = { version = "5.5", default-features = false }
+unicode-width = "0.2"
+uuid = { version = "1", features = ["v4", "serde"] }
+vt100 = { version = "=0.18.1", default-features = false }
+
+[dev-dependencies]
+espflash = { version = "=4.7.0", default-features = false, features = ["serialport"] }
+probe-rs = "=0.32.0"
+probe-rs-espressif = "=0.32.0"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = "symbols"
+
+[profile.dev]
+debug = 0
+
+[target.'cfg(target_os = "macos")'.dependencies]
+serialport = { version = "4.10.1", default-features = false, features = ["usbportinfo-interface", "usbportinfo-location"] }

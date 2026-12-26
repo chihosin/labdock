@@ -1,0 +1,129 @@
+"""Run a generated installer with local assets instead of a network connection."""
+
+import hashlib
+import json
+import os
+import platform
+import subprocess
+import sys
+import tarfile
+import tempfile
+import tomllib
+from pathlib import Path
+
+from release import ARCHES, SYSTEMS, digest
+
+
+def smoke(dist, tag):
+    expected = {f"labdock-{system}-{arch}" for system in SYSTEMS for arch in ARCHES}
+    expected.update(f"labdock-openwrt-{arch}.tar.gz" for arch in ARCHES)
+    base = f"labdock-{tag[1:]}"
+    source = f"{base}-source.tar.gz"
+    expected.update(
+        ["install.sh", "SHA256SUMS", source, "LICENSE", "THIRD-PARTY-NOTICES.txt"]
+    )
+    assert {p.name for p in dist.iterdir()} == expected
+    with tarfile.open(dist / source) as tar:
+
+        def read(name):
+            return tar.extractfile(f"{base}/{name}").read()
+
+        assert all(
+            m.isfile()
+            and m.name.startswith(base + "/")
+            and ".." not in Path(m.name).parts
+            for m in tar
+        )
+        assert len(tar.getnames()) == len(set(tar.getnames()))
+        for f in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
+            assert read(f) == (dist / f).read_bytes()
+        assert (
+            tomllib.loads(read("Cargo.toml").decode())["package"]["license"]
+            == "GPL-3.0-or-later"
+        )
+        for f in (
+            "src/main.rs",
+            "packaging/openwrt/setup.sh",
+            ".agents/skills/meshbus-labdock/SKILL.md",
+            "rust/COPYRIGHT-library.html",
+        ):
+            assert read(f)
+        lock = tomllib.loads(read("Cargo.lock").decode())
+        checksums = {
+            f"{p['name']}-{p['version']}.crate": p.get("checksum")
+            for p in lock["package"]
+        }
+        crates = [
+            Path(n).name for n in tar.getnames() if n.startswith(base + "/crates/")
+        ]
+        assert any(n.startswith("serialport-") for n in crates)
+        assert not any(n.startswith(("espflash-", "probe-rs-")) for n in crates)
+        for name in crates:
+            assert hashlib.sha256(read("crates/" + name)).hexdigest() == checksums[name]
+
+    for arch in ARCHES:
+        with tarfile.open(dist / f"labdock-openwrt-{arch}.tar.gz") as tar:
+            assert all(i.isfile() for i in tar)
+            assert len(tar.getnames()) == 7
+            menu_path = "luci/usr/share/luci/menu.d/luci-app-meshbus-labdock.json"
+            menu = json.load(tar.extractfile(menu_path))
+            route = menu["admin/services/meshbus-labdock"]
+            assert route["title"] == "LabDock"
+            assert route["action"] == {"type": "view", "path": "meshbus/labdock"}
+            assert route["depends"]["acl"] == ["luci-app-meshbus-labdock"]
+            assert tar.getmember(
+                "luci/www/luci-static/resources/view/meshbus/labdock.js"
+            )
+            assert tar.getmember("luci/usr/libexec/rpcd/meshbus.labdock")
+            assert hashlib.sha256(
+                tar.extractfile("labdock").read()
+            ).hexdigest() == digest(dist / f"labdock-linux-{arch}")
+            subprocess.run(
+                ["sh", "-n"], input=tar.extractfile("setup.sh").read(), check=True
+            )
+
+    script = (dist / "install.sh").read_bytes()
+    with tempfile.TemporaryDirectory() as folder:
+        tmp = Path(folder)
+        curl = tmp / "curl"
+        curl.write_text("""#!/bin/sh
+set -eu
+while [ "$1" != -o ]; do shift; done
+case "$3" in
+    https://github.com/*/releases/download/"$TAG"/*) ;;
+    *) exit 1 ;;
+esac
+cp "$DIST/${3##*/}" "$2"
+if [ -n "${CORRUPT:-}" ]; then echo corrupt >>"$2"; fi
+""")
+        curl.chmod(0o755)
+        env = os.environ | {
+            "HOME": folder,
+            "PATH": folder + os.pathsep + os.environ["PATH"],
+            "DIST": str(dist.resolve()),
+            "TAG": tag,
+        }
+        entry = tmp / ".local/bin/labdock"
+        for _ in range(2):
+            subprocess.run(
+                ["sh", "-s", "--", "--user"], env=env, input=script, check=True
+            )
+        version = subprocess.check_output([entry, "--version"], text=True, env=env)
+        assert version.strip() == f"labdock {tag[1:]}"
+        help_text = subprocess.check_output([entry, "--help"], text=True, env=env)
+        assert help_text.startswith("LabDock ")
+        before = entry.resolve()
+        failed = subprocess.run(
+            ["sh", "-s", "--", "--user"],
+            env=env | {"CORRUPT": "1"},
+            input=script,
+            capture_output=True,
+            check=False,
+        )
+        assert failed.returncode and b"checksum mismatch" in failed.stderr
+        assert entry.resolve() == before
+        print("Verified release installer on", platform.system(), platform.machine())
+
+
+if __name__ == "__main__":
+    smoke(Path(sys.argv[1]), sys.argv[2])

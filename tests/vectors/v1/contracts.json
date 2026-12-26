@@ -1,0 +1,150 @@
+{
+  "interface": {
+    "id": "probe-fixture",
+    "kind": "probe",
+    "name": "Fixture",
+    "path": "synthetic",
+    "identity": "fixture",
+    "strong_identity": true,
+    "alias": ""
+  },
+  "receipt": {
+    "version": 1,
+    "task_id": "00000000-0000-4000-8000-000000000001",
+    "endpoint": [
+      "127.0.0.1",
+      48200
+    ],
+    "instance_id": "00000000-0000-4000-8000-000000000002",
+    "interface": "probe-fixture",
+    "identity": "fixture",
+    "strong_identity": true,
+    "controller": "test",
+    "target": "nrf54l",
+    "files": [
+      {
+        "size": 3,
+        "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "format": "bin",
+        "address": 0
+      }
+    ],
+    "options": {
+      "target": "nrf54l",
+      "frequency": 4000000,
+      "baudrate": 460800,
+      "halt": false,
+      "erase_all": false
+    },
+    "state": "accepted"
+  },
+  "summary": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "state": "running",
+    "fingerprint": "3f8546f9edfaecc8272fe4627d4494df3b822400f1259e337a9aaf1571296eb3",
+    "summary": true
+  },
+  "terminal": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "interface": "probe-fixture",
+    "controller": "test",
+    "state": "succeeded",
+    "created": 1,
+    "started": 2,
+    "files": [
+      {
+        "size": 3,
+        "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "format": "bin",
+        "address": 0
+      }
+    ],
+    "options": {
+      "target": "nrf54l",
+      "frequency": 4000000,
+      "baudrate": 460800,
+      "halt": false,
+      "erase_all": false
+    },
+    "fingerprint": "3f8546f9edfaecc8272fe4627d4494df3b822400f1259e337a9aaf1571296eb3",
+    "finished": 3,
+    "exit_code": 0,
+    "message": "fixture"
+  },
+  "tasks": [
+    {
+      "payload": {
+        "interface": "probe-\u4f8b\ud83d\ude00",
+        "files": [
+          {
+            "size": 3,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "format": "bin",
+            "address": 0
+          }
+        ],
+        "target": "nrf54l",
+        "frequency": 4000000,
+        "baudrate": 460800,
+        "halt": false,
+        "erase_all": false
+      },
+      "canonical": "{\"baudrate\": 460800, \"erase_all\": false, \"files\": [{\"address\": 0, \"format\": \"bin\", \"sha256\": \"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\", \"size\": 3}], \"frequency\": 4000000, \"halt\": false, \"interface\": \"probe-\\u4f8b\\ud83d\\ude00\", \"target\": \"nrf54l\"}",
+      "fingerprint": "2ab33b6af97d08e88f6072a19ea46b9a34875c6623f471e166149c7112b7d3f8"
+    },
+    {
+      "payload": {
+        "interface": "probe-\u4f8b\ud83d\ude00",
+        "files": [
+          {
+            "size": 3,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "format": "bin",
+            "address": 0
+          }
+        ],
+        "target": "nrf54l",
+        "cmsis_dap_limit_packets": false,
+        "frequency": 4000000,
+        "baudrate": 460800,
+        "halt": false,
+        "erase_all": false
+      },
+      "canonical": "{\"baudrate\": 460800, \"cmsis_dap_limit_packets\": false, \"erase_all\": false, \"files\": [{\"address\": 0, \"format\": \"bin\", \"sha256\": \"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\", \"size\": 3}], \"frequency\": 4000000, \"halt\": false, \"interface\": \"probe-\\u4f8b\\ud83d\\ude00\", \"target\": \"nrf54l\"}",
+      "fingerprint": "ae5226ff9eeec072551923ec0cf795b047869b8ff30d30db9d4f2338ac951f47"
+    },
+    {
+      "payload": {
+        "interface": "probe-\u4f8b\ud83d\ude00",
+        "files": [
+          {
+            "size": 3,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "format": "bin",
+            "address": 0
+          }
+        ],
+        "target": "nrf54l",
+        "cmsis_dap_limit_packets": true,
+        "frequency": 4000000,
+        "baudrate": 460800,
+        "halt": false,
+        "erase_all": false
+      },
+      "canonical": "{\"baudrate\": 460800, \"cmsis_dap_limit_packets\": true, \"erase_all\": false, \"files\": [{\"address\": 0, \"format\": \"bin\", \"sha256\": \"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\", \"size\": 3}], \"frequency\": 4000000, \"halt\": false, \"interface\": \"probe-\\u4f8b\\ud83d\\ude00\", \"target\": \"nrf54l\"}",
+      "fingerprint": "f0ac8482294106fcaff56254a0d68a4f75b2089c9019b467dedab846900916b2"
+    }
+  ],
+  "valid": [
+    "000000137b226f70223a226c697374222c2276223a317d",
+    "0000001f7b226576656e74223a2261636b222c226964223a227731222c2276223a317d",
+    "0000007e7b226f70223a22636f6e666967757265222c2273657474696e6773223a7b226261756472617465223a323430302c22706172697479223a2245222c226279746573697a65223a382c2273746f7062697473223a312c22647472223a66616c73652c22727473223a66616c73657d2c226964223a226331222c2276223a317d",
+    "000000567b226576656e74223a226572726f72222c22636f6465223a22696e7374616e63655f6368616e676564222c226d657373616765223a227365727669636520696e7374616e6365206368616e676564222c2276223a317d"
+  ],
+  "invalid": [
+    "00000000",
+    "00040001",
+    "000000077b2276223a327d",
+    "000000087b7d"
+  ]
+}

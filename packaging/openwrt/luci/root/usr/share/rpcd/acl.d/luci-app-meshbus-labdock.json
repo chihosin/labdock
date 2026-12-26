@@ -1,0 +1,7 @@
+{
+  "luci-app-meshbus-labdock": {
+    "description": "View and manage the local LabDock service",
+    "read": { "ubus": { "meshbus.labdock": [ "status" ] } },
+    "write": { "ubus": { "meshbus.labdock": [ "alias", "publish", "drain", "stop", "start", "clients", "client", "console" ] } }
+  }
+}

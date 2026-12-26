@@ -1,0 +1,92 @@
+{
+  "factories": [
+    "CMSIS-DAP",
+    "EspJtag"
+  ],
+  "families": 260,
+  "targets": [
+    {
+      "algorithms": 1,
+      "cores": [
+        {
+          "access": {
+            "Arm": {
+              "ap": {
+                "v1": 0
+              },
+              "cti_base": null,
+              "debug_base": null,
+              "jtag_tap": null,
+              "targetsel": null
+            }
+          },
+          "name": "main",
+          "type": "armv8m"
+        }
+      ],
+      "esp_id": null,
+      "name": "nRF54L15"
+    },
+    {
+      "algorithms": 1,
+      "cores": [
+        {
+          "access": {
+            "Riscv": {
+              "hart_id": null,
+              "jtag_tap": null,
+              "mem_ap": null
+            }
+          },
+          "name": "main",
+          "type": "riscv"
+        }
+      ],
+      "esp_id": 5,
+      "name": "esp32c3"
+    },
+    {
+      "algorithms": 1,
+      "cores": [
+        {
+          "access": {
+            "Riscv": {
+              "hart_id": null,
+              "jtag_tap": null,
+              "mem_ap": null
+            }
+          },
+          "name": "main",
+          "type": "riscv"
+        }
+      ],
+      "esp_id": 13,
+      "name": "esp32c6"
+    },
+    {
+      "algorithms": 1,
+      "cores": [
+        {
+          "access": {
+            "Xtensa": {
+              "jtag_tap": 0
+            }
+          },
+          "name": "cpu0",
+          "type": "xtensa"
+        },
+        {
+          "access": {
+            "Xtensa": {
+              "jtag_tap": 1
+            }
+          },
+          "name": "cpu1",
+          "type": "xtensa"
+        }
+      ],
+      "esp_id": 9,
+      "name": "esp32s3"
+    }
+  ]
+}

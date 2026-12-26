@@ -1,0 +1,6 @@
+west-commands:
+  - file: west/command.py
+    commands:
+      - name: labdock
+        class: LabDock
+        help: run the explicitly selected LabDock development binary

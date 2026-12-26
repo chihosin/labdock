@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "reference": "27cea6cd48bbe0d9ca66a72c4233aa2731095714",
+  "synthetic": {
+    "B00": {"rtt_ms":[0,10,40],"count":9,"step_register":"r0","bits":32,"initial_pc":8,"instruction_bytes":2,"ram":[536870912,536936448]},
+    "B02": {"interfaces":32,"inventory_requests":10000,"clients":8,"races":1000,"scan_cycles":100},
+    "B03": {"rtt_ms":[0,10,40,100],"echo_bytes":[16,4096],"transfer_bytes":16777216,"chunk_bytes":49152},
+    "B06": {"warmup":20,"steps":1000,"bytes":256},
+    "B09": {"sizes":[262144,2097152,16777216,134217728],"completions":100}
+  },
+  "faults": {"repeat":10,"rtt_ms":[10,300,10],"duration_s":10,"jitter_ms":[0,50],"pause_s":[1,5,30],"seed":48200,"packet_loss_percent":1,"burst_packets":5,"cut":["after_write","after_step","before_commit","after_commit"]},
+  "physical": {
+    "required":["uart","cdc","r2-hid","r2-bulk","esp32c3","esp32c6","esp32s3-cpu0","esp32s3-cpu1"],
+    "scope_fields":["case","run","profile","fixture","scope","digest","instance"],
+    "control_fields":["chip","transport","clock","packet_policy","core","firmware","tool_version","operation","profile","registers","safe_ranges","observer","exit_policy","approval"],
+    "controls": []
+  }
+}

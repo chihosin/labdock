@@ -1,0 +1,4 @@
+interface:
+  display_name: "LabDock"
+  short_description: "Use the Rust CLI for remote boards and task recovery"
+  default_prompt: "Use $meshbus-labdock to list published boards and check pending jobs without opening devices."

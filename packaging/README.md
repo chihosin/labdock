@@ -1,0 +1,237 @@
+# Delivery and rollback
+
+## GitHub Releases
+
+Use a GitHub.com repository with Actions enabled and public release assets
+for anonymous curl installs. The **same command upgrades** a managed installation.
+
+```sh
+curl -fsSL https://github.com/chihosin/labdock/releases/latest/download/install.sh | sh
+```
+
+For a prerelease, an exact version or a rollback to a compatible build, use
+the tag-specific installer. For example, replace `v1.2.3` below with the
+desired release. Check state compatibility before downgrading a host.
+
+```sh
+curl -fsSL https://github.com/chihosin/labdock/releases/download/v1.2.3/install.sh | sh
+```
+
+The installer selects the OS and CPU automatically. It pins the asset URL
+to its own tag and checks the embedded SHA-256 before executing a binary or
+extracting a package. The initial script is trusted via GitHub HTTPS.
+For separate verification, download the assets, check `SHA256SUMS` against
+a trusted copy, then run `sha256sum -c SHA256SUMS` (macOS uses
+`shasum -a 256 -c SHA256SUMS`). There is no independent release signature
+or Apple notarization step. The installer in the source tree is a template
+for local builds. Use the **release asset** for downloads.
+
+| System | arm64 | x86_64 |
+| --- | --- | --- |
+| macOS | `labdock-macos-arm64` | `labdock-macos-x86_64` |
+| Linux (static musl) | `labdock-linux-arm64` | `labdock-linux-x86_64` |
+| OpenWrt (procd, optional LuCI) | `labdock-openwrt-arm64.tar.gz` | `labdock-openwrt-x86_64.tar.gz` |
+
+### CLI updates
+
+Run installation commands on the machine you intend to change. They
+reject remote selectors. `labdock update --check --json` reports `current`, `target` and `available`
+without executing an installer. `labdock update` selects the latest stable
+release. An explicit `--version` accepts a tag with or without its leading
+`v` and allows a downgrade. With `--check`, the same selector previews the
+change. A missing release, network failure or missing installer digest
+stops the update. The GitHub API may limit anonymous requests.
+
+The CLI checks the SHA-256 of the tag-specific installer against the
+GitHub release metadata. The installer then checks the selected asset.
+Both depend on GitHub. For an independent review of an immutable release,
+use `gh release verify` and `gh release verify-asset` before running its
+installer. The direct curl command trusts the installer over HTTPS.
+For scripts, check the download before invoking the shell. Run this in
+a private temporary directory.
+
+```sh
+curl -qfsSL --proto '=https' --proto-redir '=https' -o install.sh \
+  https://github.com/chihosin/labdock/releases/latest/download/install.sh &&
+  sh install.sh
+```
+
+### Prepare a release
+
+Use the [workflow](../.github/workflows/release.yml) on a pull request,
+main or a manual run first. Inspect the release artifact. Configure tag
+protection and [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+on the publishing repository before the first publication.
+
+A push of a reviewed `vMAJOR.MINOR.PATCH` tag creates a **draft**.
+Suffixes such as `-rc.1` mark a prerelease. Four native jobs run the
+locked Rust tests and exercise the CLI. The package job checks the CPU
+and static Linux linkage, packages the same executables for OpenWrt,
+and tests installation with local downloads. Only the draft job for tag
+pushes can write releases. It checks the tag commit and all checksums.
+
+Before publishing manually, inspect the notes, source, installer URLs,
+assets and `SHA256SUMS`. Ensure a prerelease stays out of Latest. Test
+the exact tag installer after publication. Select Latest only for the
+intended stable version. Never reuse a release tag.
+
+### Corresponding source and notices
+
+Use Python 3.11 or newer and the Rust version pinned in the workflow.
+After `cargo fetch --locked`, assemble the four native executables from
+a clean checkout. Set `TAG` to the intended tag, including the leading v.
+For a private local rehearsal with untracked inputs add `--worktree`
+to the assembly command. Never use that switch in CI.
+
+```sh
+python3 packaging/release.py --repo chihosin/labdock --tag "$TAG" --source binaries --output dist
+python3 packaging/smoke_release.py dist "$TAG"
+```
+
+The `labdock-<version>-source.tar.gz` asset contains project files,
+the locked build and installation scripts, the embedded Skill, the Rust
+standard library notices and the original Cargo archives under `crates/`.
+The archive includes the unmodified MPL-2.0 serialport source.
+`THIRD-PARTY-NOTICES.txt` lists direct, transitive and build dependencies
+across all four targets and includes the musl notice. The hardware
+[catalog](../src/hardware/catalog.json) contains metadata and algorithm
+counts. The probe and ESP libraries used for comparison are development
+dependencies.
+
+To build the CLI from the extracted project, set `LABDOCK_RELEASE_VERSION`
+to the release version without the leading v. Run
+`cargo build --locked --release --bin labdock`. Cargo resolves dependencies
+through its normal registry and cache. The supplied archives are the
+corresponding sources. They do not replace Cargo's index. A clean machine
+needs network access to populate Cargo or a previously prepared cache.
+
+## Internal offline delivery
+
+Use `python3 packaging/bundle.py --name labdock-local-1 --verify` to check
+a previously built local pair. The bundle format below is separate from
+the flat GitHub Release assets.
+
+## User installation
+
+Run [install.sh](../install.sh) from the checkout. Use a trusted local
+build or pin the SHA-256 of the package's SHA256SUMS from an independent
+record. For an HTTPS mirror, serve the bundle with its directory layout
+intact. Use one of the following sources.
+
+```sh
+sh install.sh --binary target/release/labdock
+sh install.sh --bundle target/labdock-local-1 --sha256 "$SUMS_SHA256"
+sh install.sh --url "$BUNDLE_URL" --sha256 "$SUMS_SHA256"
+```
+
+For a trusted installer URL, `curl -fsSL "$INSTALLER_URL" | sh -s -- --url "$BUNDLE_URL" --sha256 "$SUMS_SHA256"`
+works without a checkout. The internal bundle builder below produces
+macOS and Linux ARM64 directories. A mirror can also provide
+`macos-x86_64/labdock` and `linux-x86_64/labdock` with matching checksums.
+Use the release installer directly for flat GitHub assets.
+
+Each executable lives in `~/.local/share/meshbus-labdock/releases/<sha256>/labdock`.
+The installer verifies the binary before atomically switching `current`.
+It refuses to overwrite an unrelated `~/.local/bin/labdock`. To roll back,
+rerun the installer with the prior verified bundle. Stop an idle service
+and launch it through the installed entry point to load the selected version.
+Profiles, credentials, host data and task receipts stay under
+`${XDG_STATE_HOME:-$HOME/.local/state}/meshbus-labdock` unless overridden.
+OpenWrt procd uses its existing system paths.
+
+### Remove an installation
+
+Run `labdock uninstall` from the installed entry point. For a desktop
+install, first stop any local host when idle. Removal checks the managed
+link and limits cleanup to binaries matching their directory hashes.
+An upgrade keeps the selected version and the immediately previous one.
+Reinstalling the selected version leaves the previous one available.
+For [OpenWrt](openwrt/README.md#remove-and-reinstall), uninstall also
+stops and disables the idle service. All modes preserve private state.
+
+## Build and verify
+
+Start in the repository root on Apple silicon with Rust 1.100.1, the
+aarch64-unknown-linux-musl target, the locked Cargo cache, otool, LLVM
+readelf and Python 3. Run serially.
+
+```sh
+python -m unittest discover -s packaging
+python packaging/bundle.py --readelf /opt/homebrew/opt/llvm/bin/llvm-readelf
+python packaging/bundle.py --verify
+(cd target/delivery && shasum -a 256 -c SHA256SUMS)
+target/delivery/macos-arm64/labdock --version
+```
+
+For another build, pass the same new --name to build and verify. The tool
+creates a new directory under target. The manifest records the compiler,
+Cargo.lock digest, the digest of the sorted Rust source and build inputs,
+and each executable. The Linux file must pass the static ARM64 ELF check.
+The macOS file must be an ARM64 executable linked only to OS libraries.
+Each platform needs one file named labdock. The lab observer, Docker, Python
+and build tools are outside the runtime package.
+
+Keep the SHA256SUMS digest in a trusted record separate from the package.
+Verify that digest before checking the payload. The hashes alone do not
+authenticate an unknown publisher. licenses.tsv lists package metadata by
+target including build dependencies. Review notices, source obligations and
+distribution terms before shipping, including serialport 4.10.1 (MPL-2.0).
+The candidate has no publication signature, release tag or SDK registration.
+
+## Isolated staging
+
+1. Follow the [hardware testing rules](../CONTRIBUTING.md#hardware-tests).
+   Notify the operator. Confirm host, exclusive devices, source peer and
+   assigned window. Use a new private directory and umask 077.
+2. Transfer only linux-arm64/labdock. Match its SHA-256 to the trusted
+   manifest before execution. Set mode 0700. Check --version with an empty
+   PATH. Keep the previous installation and all its files intact.
+3. Use explicit device selection
+   with a fresh port and no grants. Check instance, allowlist, inventory,
+   owner and state. Stop on unexpected devices or changes. Check one allowed
+   serial exchange only on a known fixture. Leave unqualified actions off.
+4. Drain and remove the isolated listener as described below. Retain
+   evidence privately. An approved persistent installation needs protected
+   nonvolatile state for grants and receipts. A temporary router filesystem
+   cannot establish recovery across reboot.
+
+## Handoff and rollback
+
+Follow the [OpenWrt runbook](openwrt/README.md) for initial installation,
+controlled upgrades and rollback. The internal two-binary bundle requires separate [LuCI files](openwrt/README.md#luci-management). The OpenWrt release archive includes them.
+
+Use the [local test environment](../CONTRIBUTING.md#local-tests)
+to rehearse a Rust service restart without devices or the Python SDK.
+
+```sh
+LABDOCK_BIN="$PWD/target/labdock-local-1/macos-arm64/labdock" \
+  python -m unittest discover -s tests/interop -p 'test_restart*.py'
+```
+
+The history test checks a prior physical journal and local receipt without
+opening hardware. The lifecycle test starts the same binary twice, drains it, checks refusal and
+read-only job access, reuses the port, verifies the changed instance and
+confirms an old receipt triggers no work. A version change and host
+reboot still need independent evidence.
+
+1. Authorize the window and identify the exact host. Record existing
+   services, permissions, restricted address, device identities, supervisor
+   state, storage, restore material and recovery contact. Preserve the
+   previous executable and configuration, or document a clean installation.
+2. Verify the new file and hidden dependencies before changing startup.
+   Check the private durable journal, locks and disposable staging volume.
+   Confirm available space and a rollback path that preserves consumed
+   grants. Keep the optional UI out of the core startup dependency chain.
+3. Follow the [drain procedure](openwrt/README.md#upgrade-and-restore)
+   when replacing a running Rust instance. An unrelated owner must remain
+   isolated. Never treat an empty dashboard as proof that the host is idle.
+4. Verify one process under supervision, its digest, address, peer policy,
+   expected devices, state, health and fresh instance. Verify an approved
+   serial exchange and restart recovery separately. Stop on any mismatch.
+5. To roll back, drain the candidate, restore the previous binary,
+   configuration and supervisor settings, then verify ownership and health.
+   For a clean first install restore the pre-install state without deleting
+   any newly consumed grant markers or unresolved outcomes. Never restore
+   an older journal over a newer one. Host rollback cannot undo device
+   programming. Record the result
+   before any separate decision on permanent use.
