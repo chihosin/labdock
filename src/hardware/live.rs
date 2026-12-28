@@ -681,6 +681,23 @@ async fn serial_session(
     result
 }
 
+pub(crate) async fn serial_inventory(
+    registry: &Registry,
+    instance: Uuid,
+    grants: Option<Arc<Grants>>,
+) -> Option<Value> {
+    let endpoints = request_refresh(registry).await?;
+    Some(inventory(
+        endpoints,
+        registry,
+        instance,
+        false,
+        grants,
+        Value::Null,
+        false,
+    ))
+}
+
 pub(crate) fn snapshot(
     registry: &Registry,
     instance: Uuid,
@@ -718,6 +735,8 @@ fn inventory(
                 g.descriptor(id, endpoint.esp, &endpoint.selection.serial_sha256)
         {
             probe["group_id"] = json!(id);
+            probe["discovery_state"] = json!("fresh");
+            probe["pending"] = json!(grants.pending(g));
             if local {
                 probe["published"] = json!(status["published"] != false);
             }
@@ -797,6 +816,7 @@ fn inventory(
             "task_wait",
             "task_summary",
             "monitor_handoff",
+            "program_check",
         ]);
         for purpose in ["managed_c6", "managed_esp", "managed_r2"] {
             if interfaces.iter().any(|r| r["capabilities"][1] == purpose) {

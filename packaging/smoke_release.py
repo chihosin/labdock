@@ -48,6 +48,10 @@ def smoke(dist, tag):
             "src/main.rs",
             "packaging/openwrt/setup.sh",
             ".agents/skills/meshbus-labdock/SKILL.md",
+            *(
+                f".agents/skills/meshbus-labdock/{name}.md"
+                for name in ("serial", "flash", "recovery", "debug", "sharing")
+            ),
             "rust/COPYRIGHT-library.html",
         ):
             assert read(f)

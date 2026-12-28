@@ -73,7 +73,7 @@ def source_hash():
             *map(Path, probes.INPUTS),
             Path("install.sh"),
             Path("packaging/openwrt/setup.sh"),
-            Path(".agents/skills/meshbus-labdock/SKILL.md"),
+            *Path(".agents/skills/meshbus-labdock").glob("*.md"),
             Path(".agents/skills/meshbus-labdock/agents/openai.yaml"),
             Path("Cargo.lock"),
             Path(".cargo/config.toml"),

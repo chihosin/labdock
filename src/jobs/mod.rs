@@ -1,3 +1,4 @@
+pub mod recovery;
 pub(crate) fn managed(msg: &serde_json::Value) -> bool {
     matches!(
         msg["purpose"].as_str(),

@@ -134,14 +134,31 @@ pub async fn client(
     target: String,
     once: Option<String>,
     core: Option<u8>,
+    (mut summary, check): (Option<&mut crate::agent::Run>, bool),
 ) -> Result<()> {
     let inventory = request(addr, json!({"v":1,"op":"list"})).await?;
     if let Some(op) = once {
+        if check && let Some(run) = summary.as_deref_mut() {
+            run.summary["check"] = json!("blocked");
+        }
         if !super::physical_inventory(&inventory) {
             return Err("unsupported: physical debug".into());
         }
         let instance: Uuid = serde_json::from_value(inventory["instance_id"].clone())?;
         let (device, interface) = crate::labels::select(&inventory, &interface)?;
+        if let Some(run) = summary.as_deref_mut() {
+            run.summary["stage"] = json!("inventory");
+            if device["discovery_state"] != "fresh" {
+                if check {
+                    run.summary["check"] = json!("unknown");
+                }
+                return Err("unknown".into());
+            }
+            run.bind(&inventory, device, addr)?;
+            if device["pending"] == true || !device["operation"].is_null() {
+                return Err("busy".into());
+            }
+        }
         let target = crate::physical_target(&target);
         let needs_core = target == "esp32s3" && matches!(op.as_str(), "step" | "snapshot");
         if !matches!(
@@ -164,6 +181,31 @@ pub async fn client(
         if grant.is_nil() || instance.is_nil() {
             return Err("invalid debug identity".into());
         }
+        if let Some(run) = summary.as_deref_mut() {
+            run.summary["action"] = json!(op);
+            run.summary["chip"] = json!(target);
+            run.summary["core"] = json!(core);
+            run.detail["grant"] = json!(grant);
+            if let Some(id) = run.selection {
+                let selection = crate::agent::load(id)?;
+                if selection["summary"]["check"] == "ready"
+                    && (selection["detail"]["grant"] != json!(grant)
+                        || selection["summary"]["action"] != op
+                        || selection["summary"]["chip"] != target
+                        || selection["summary"]["core"] != json!(core))
+                {
+                    return Err("blocked".into());
+                }
+            }
+            if check {
+                run.summary["check"] = json!("ready");
+                run.summary["runtime"] = json!(["lease", "handle", "grant"]);
+                return Ok(());
+            }
+            run.summary["stage"] = json!("debug");
+            run.summary["health"] = json!("unknown");
+            run.summary["released"] = Value::Null;
+        }
         let mut stream = connect(addr).await?;
         let mut req = json!({"v":1,"op":"debug_once","action":op,"controller":controller,"interface":interface,
             "target":target,"expected_identity":device["identity"],"expected_instance_id":instance,"grant":grant});
@@ -171,12 +213,19 @@ pub async fn client(
             req["core"] = json!(id);
         }
         let unknown = format!("outcome_unknown for {grant}, do not replay");
+        if let Some(run) = summary.as_deref_mut() {
+            run.delivery = crate::agent::Delivery::Unknown;
+            run.save()?;
+        }
         wire::send(&mut stream, &req)
             .await
             .map_err(|_| unknown.clone())?;
         let report = wire::receive(&mut stream, if op == "digest" { 320 } else { 30 })
             .await
             .map_err(|_| unknown.clone())?;
+        if let Some(run) = summary.as_deref_mut() {
+            run.detail["debug"] = report.clone();
+        }
         if report["event"] == "error" {
             return Err(report.to_string().into());
         }
@@ -266,6 +315,43 @@ pub async fn client(
             }
         {
             return Err(unknown.into());
+        }
+        if let Some(run) = summary {
+            let data = &report["data"];
+            let step = &data["operation"]["step"];
+            let pc = [
+                &data["after"]["pc"],
+                &step["pc"][1],
+                &data["step"]["pc"][1],
+                &data["pc"],
+            ]
+            .into_iter()
+            .find_map(Value::as_u64);
+            let cause = [
+                &step["cause"],
+                &data["after"]["cause"],
+                &data["cause_after"],
+                &data["step"]["cause"],
+            ]
+            .into_iter()
+            .find_map(Value::as_u64);
+            let slots = data["breakpoints"].as_array().map(Vec::len);
+            run.summary["pc"] = json!(pc);
+            run.summary["exception"] = json!(cause);
+            run.summary["reason"] = json!(op);
+            run.summary["breakpoints"] = json!(slots);
+            run.summary["released"] = json!(true);
+            run.summary["exit"] = json!("detach");
+            run.summary["running"] = json!(
+                data["running"]
+                    .as_bool()
+                    .or(data["exit"]["running"].as_bool())
+            );
+            run.delivery = crate::agent::Delivery::Acknowledged;
+            if slots.is_some_and(|n| n > 0) {
+                return Err("incomplete".into());
+            }
+            return Ok(());
         }
         println!("{report}");
         return Ok(());

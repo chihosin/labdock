@@ -1,5 +1,7 @@
+pub mod boot;
 mod reconnect;
 mod shared;
+mod steps;
 use crate::serial::control::{Action, Wiring, has_lines};
 use crate::{Result, network::connect, serial, wire};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -113,6 +115,10 @@ pub struct Console {
     /// Join an active shared console without opening a port
     #[arg(long,conflicts_with_all=["monitor","follow","action","reset","command","dtr","no_dtr","rts","no_rts","rtscts","no_rtscts","baudrate","bytesize","parity","stopbits"])]
     watch: bool,
+    #[arg(long, requires = "duration")]
+    pub background: bool,
+    #[arg(long, conflicts_with = "background")]
+    check: bool,
     /// Show the current session’s last 16 KiB of device output before watching
     #[arg(long, requires = "watch")]
     replay: bool,
@@ -124,8 +130,25 @@ pub struct Console {
     interface: Option<String>,
     #[command(flatten)]
     line: Line,
+    /// Send text with one LF appended. Do not supply a line ending.
     #[arg(long)]
     command: Option<String>,
+    /// Require an exact fresh strong ID for a bounded exchange.
+    #[arg(long, requires = "interface", conflicts_with_all=["monitor","watch"])]
+    strong_id: bool,
+    /// Bounded sequence of shell exchanges, or - for stdin.
+    #[arg(long)]
+    steps: Option<PathBuf>,
+    /// Match the entire reply body between exact echo and prompt.
+    #[arg(long)]
+    expect: Option<String>,
+    /// Match a single FIELD=unsigned-decimal line and return its value.
+    #[arg(long, value_name="FIELD", requires_all=["command","end"], conflicts_with_all=["steps","expect"])]
+    expect_uint: Option<String>,
+    #[arg(long)]
+    fail: Option<String>,
+    #[arg(long)]
+    end: Option<String>,
     #[arg(long, conflicts_with_all=["action","follow","command"],help="Reset once before monitoring the ESP")]
     reset: bool,
     #[arg(long, conflicts_with_all=["follow","command"],help="Pulse ESP reset or enter the ROM loader, then exit (use --duration to monitor)")]
@@ -149,7 +172,7 @@ pub struct Console {
     duration: Option<f64>,
     #[arg(long, help = "Append a private raw capture to a regular file")]
     log: Option<PathBuf>,
-    #[arg(long, requires = "log", value_parser = clap::value_parser!(u64).range(1..),
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..),
         help = "Maximum capture file bytes including existing data (default 67108864)")]
     log_limit: Option<u64>,
 }
@@ -223,6 +246,18 @@ impl Console {
         structured: bool,
         profile: Profile,
     ) -> Result<()> {
+        if self.check
+            || self.background
+            || self.steps.is_some()
+            || self.expect.is_some()
+            || self.strong_id
+            || self.expect_uint.is_some()
+            || self.end.is_some()
+            || self.fail.is_some()
+            || (self.log_limit.is_some() && self.log.is_none())
+        {
+            return Err("use --json --summary for bounded exchanges".into());
+        }
         let interface = self
             .interface
             .or_else(|| profile.interface.clone())
@@ -262,8 +297,8 @@ impl Console {
         if shared && (lines || settings["rtscts"] == true || settings["baudrate"] == 1200) {
             return Err("shared consoles do not change modem lines or use 1200 baud".into());
         }
-        let mut shortcuts = false;
-        if self.follow || lines || action.is_some() || keyboard || shared {
+        let shortcuts;
+        {
             let inventory = crate::network::request(addr, json!({"v":1,"op":"list"})).await?;
             let supports = inventory["features"]
                 .as_array()
@@ -360,6 +395,17 @@ impl Console {
             if inventory["fixture_only"] == true && !self.follow {
                 request["expected_instance_id"] = inventory["instance_id"].clone();
             } else if !pin(&mut request, &inventory)? {
+                let (row, _) =
+                    crate::labels::select(&inventory, &interface).map_err(|_| "not_found")?;
+                if row["state"] == "offline" && inventory["mode"] == "manual" {
+                    let framing = serial::control::framing(&settings);
+                    if [serial::Profile::Default, serial::Profile::R2]
+                        .iter()
+                        .all(|p| serial::Line::default().patch(&framing, *p).is_err())
+                    {
+                        return Err("unsupported".into());
+                    }
+                }
                 return Err("busy or offline".into());
             } else if self.follow
                 && !inventory["interfaces"]
@@ -464,7 +510,11 @@ fn resolve(request: &mut Value, inventory: &Value, fixture: bool) -> Result<bool
     {
         return Err("ambiguous".into());
     }
-    if row["state"] == "offline" {
+    if row["state"] == "offline"
+        || row["pending"] == true
+        || row.get("discovery_state").is_some_and(|v| v != "fresh")
+        || inventory["draining"] == true
+    {
         return Ok(false);
     }
     if row["state"] != "online"

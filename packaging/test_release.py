@@ -27,9 +27,20 @@ class Release(unittest.TestCase):
             root = Path(d)
             subprocess.run(["git", "init", "-q"], cwd=d, check=True)
             for name in (
-                "Cargo.toml", "Cargo.lock", "build.rs", "src/main.rs", "LICENSE", "install.sh",
-                ".agents/skills/meshbus-labdock/SKILL.md", "packaging/openwrt/setup.sh",
-                *probes.INPUTS, "src/old.rs",
+                "Cargo.toml",
+                "Cargo.lock",
+                "build.rs",
+                "src/main.rs",
+                "LICENSE",
+                "install.sh",
+                ".agents/skills/meshbus-labdock/SKILL.md",
+                *(
+                    f".agents/skills/meshbus-labdock/{name}.md"
+                    for name in ("serial", "flash", "recovery", "debug", "sharing")
+                ),
+                "packaging/openwrt/setup.sh",
+                *probes.INPUTS,
+                "src/old.rs",
             ):
                 file = root / name
                 file.parent.mkdir(parents=True, exist_ok=True)

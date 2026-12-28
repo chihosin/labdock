@@ -1,3 +1,4 @@
+mod agent;
 mod bridge;
 mod console;
 mod dashboard;
@@ -49,6 +50,13 @@ struct Cli {
     profile: Option<PathBuf>,
     #[arg(long)]
     json: bool,
+    /// Emit a single private-evidence-backed JSON result.
+    #[arg(long, requires = "json")]
+    summary: bool,
+    #[arg(long, requires = "summary")]
+    selection: Option<uuid::Uuid>,
+    #[arg(long,requires="summary",value_parser=clap::value_parser!(u64).range(1..=86400000))]
+    timeout_ms: Option<u64>,
     #[command(subcommand)]
     command: Command,
 }
@@ -89,7 +97,20 @@ enum Command {
     #[command(hide = true)]
     Rpcd(service::admin::Adapter),
     Discover,
-    List,
+    /// Describe local bounded operations as JSON without contacting a host.
+    Capabilities,
+    List {
+        interface: Option<String>,
+        #[arg(long)]
+        capability: Option<String>,
+    },
+    Capture(agent::capture::Query),
+    /// Read a local evidence record without contacting a host.
+    Run {
+        id: uuid::Uuid,
+        #[arg(long)]
+        full: bool,
+    },
     #[command(about = "Show devices and recent tasks without opening any device")]
     Dashboard {
         #[arg(long)]
@@ -104,6 +125,12 @@ enum Command {
         target: String,
         #[arg(required = true, help = "BIN@ADDRESS, Intel HEX or R2 ARM ELF")]
         image: Vec<String>,
+        /// Write a private plan for later validation by flash.
+        #[arg(long)]
+        plan: Option<PathBuf>,
+        /// Reviewed ESP sector boundaries and explicit tail policy.
+        #[arg(long, requires = "plan")]
+        layout: Option<PathBuf>,
         #[arg(
             long,
             help = "Retain unmodified ESP sector bytes from a trusted BIN@ADDRESS"
@@ -115,7 +142,13 @@ enum Command {
         )]
         public_key_der_hex: Option<String>,
     },
+    /// Wait for up to eight existing tasks from a private manifest.
+    Jobs {
+        manifest: PathBuf,
+    },
     Job {
+        #[arg(long,conflicts_with_all=["archive","wait"])]
+        verify: Option<PathBuf>,
         task_id: uuid::Uuid,
         #[arg(long)]
         expected_instance_id: Option<uuid::Uuid>,
@@ -133,6 +166,8 @@ enum Command {
     /// Connect an external tool to a serial port or debugger. For managed writes use flash.
     Bridge(bridge::Bridge),
     Debug {
+        #[arg(long, requires = "once")]
+        check: bool,
         interface: Option<String>,
         #[arg(long)]
         target: Option<String>,
@@ -171,7 +206,7 @@ enum Lab {
     },
 }
 
-async fn run(mut cli: Cli) -> Result<()> {
+async fn run(mut cli: Cli, mut report: Option<&mut agent::Run>) -> Result<()> {
     if matches!(
         cli.command,
         Command::Update { .. } | Command::Uninstall | Command::Skill(_)
@@ -201,7 +236,7 @@ async fn run(mut cli: Cli) -> Result<()> {
                 | Command::Bridge(_)
                 | Command::Debug { .. }
                 | Command::Dashboard { .. }
-                | Command::List
+                | Command::List { .. }
                 | Command::Clients(_)
         )
     {
@@ -221,10 +256,34 @@ async fn run(mut cli: Cli) -> Result<()> {
         Command::Image {
             target,
             image,
+            plan,
+            layout,
             public_key_der_hex,
             preserve_from,
         } => {
             let target = physical_target(&target);
+            if plan.is_some() || report.is_some() {
+                let prepared = image::plan::prepare(
+                    target,
+                    &image,
+                    preserve_from.as_deref(),
+                    layout.as_deref(),
+                    public_key_der_hex.as_deref(),
+                )?;
+                if let Some(path) = plan {
+                    prepared.write(&path)?;
+                }
+                if let Some(run) = report {
+                    run.summary["target"] = json!(target);
+                    run.summary["stage"] = json!("image");
+                    run.summary["plan_sha256"] = prepared.record["sha256"].clone();
+                    run.summary["ranges"] = json!(prepared.parts.len());
+                    run.detail["plan"] = prepared.record;
+                } else {
+                    println!("{}", prepared.record);
+                }
+                return Ok(());
+            }
             let image::Physical {
                 address,
                 bytes,
@@ -251,6 +310,16 @@ async fn run(mut cli: Cli) -> Result<()> {
         Command::Rpcd(adapter) => adapter.run(),
         Command::Serve(args) => args.run(cli.json).await,
         Command::Serial(console) => {
+            if let Some(run) = report {
+                return console
+                    .bounded(
+                        &cli.endpoint.ok_or("explicit --endpoint required")?,
+                        bridge::controller(cli.controller),
+                        profile,
+                        run,
+                    )
+                    .await;
+            }
             if console.handoff_grant.is_some() && cli.controller.is_none() {
                 return Err("--handoff-grant requires an explicit --controller".into());
             }
@@ -274,6 +343,7 @@ async fn run(mut cli: Cli) -> Result<()> {
         }
         Command::Debug {
             interface,
+            check,
             target,
             once,
             core,
@@ -282,6 +352,9 @@ async fn run(mut cli: Cli) -> Result<()> {
         } => {
             let interface = interface.or(profile.interface).ok_or("missing interface")?;
             let target = target.or(profile.target).ok_or("missing target")?;
+            if check && report.is_none() || report.is_some() && once.is_none() {
+                return Err("unsupported".into());
+            }
             if let Some(grant) = grant {
                 return debug::control::run(
                     &cli.endpoint.ok_or("explicit --endpoint required")?,
@@ -304,6 +377,7 @@ async fn run(mut cli: Cli) -> Result<()> {
                 target,
                 once,
                 core,
+                (report, check),
             )
             .await
         }
@@ -313,16 +387,25 @@ async fn run(mut cli: Cli) -> Result<()> {
                     &cli.endpoint.ok_or("explicit --endpoint required")?,
                     bridge::controller(cli.controller),
                     profile,
+                    report,
                 )
                 .await
         }
+        Command::Jobs { manifest } => {
+            jobs::recovery::batch(&manifest, report.ok_or("use --json --summary")?).await
+        }
         Command::Job {
             task_id,
+            verify,
             expected_instance_id,
             receipts,
             archive,
             wait,
         } => {
+            if let Some(run) = report.as_deref_mut() {
+                run.summary["task_id"] = json!(task_id);
+                run.summary["stage"] = json!("query");
+            }
             let endpoint = cli.endpoint.ok_or("explicit --endpoint required")?;
             let optional =
                 receipts.is_none() && archive.is_none() && expected_instance_id.is_some();
@@ -331,22 +414,43 @@ async fn run(mut cli: Cli) -> Result<()> {
             let instance = if optional && !jobs::transfer::Receipt::exists(&dir, task_id)? {
                 expected_instance_id.ok_or("missing instance")?
             } else {
-                let (r, id) = jobs::transfer::Receipt::load(&dir, task_id, &endpoint)?;
+                let (r, id) =
+                    jobs::transfer::Receipt::load(&dir, task_id, &endpoint, report.is_some())
+                        .await?;
                 if expected_instance_id.is_some_and(|e| e != id) {
                     return Err("instance_changed".into());
                 }
                 receipt = Some(r);
                 id
             };
+            if let Some(proof) = verify {
+                return receipt
+                    .ok_or("missing receipt")?
+                    .verify(&proof, report.ok_or("use --json --summary")?);
+            }
             let task = if let Some(path) = archive {
-                receipt
+                let task = receipt
                     .as_mut()
                     .ok_or("missing receipt")?
-                    .archive(&path, task_id, instance)?
+                    .archive(&path, task_id, instance)
+                    .await?;
+                if let Some(run) = report.as_deref_mut()
+                    && task["state"] == "succeeded"
+                    && let Some(ranges) = task["ranges"].as_array()
+                {
+                    run.summary["verified_addresses"] = serde_json::Value::Array(
+                        ranges
+                            .iter()
+                            .filter(|r| r["state"] == "verified")
+                            .map(|r| r["address"].clone())
+                            .collect(),
+                    );
+                }
+                task
             } else {
                 jobs::transfer::query(&endpoint, task_id, instance, receipt.as_mut(), wait).await?
             };
-            jobs::transfer::print_task(&task)
+            jobs::transfer::print_task(&task, report)
         }
         Command::Dashboard { once } => {
             dashboard::run(
@@ -356,14 +460,21 @@ async fn run(mut cli: Cli) -> Result<()> {
             )
             .await
         }
-        Command::List => {
-            let response = network::request(
-                &cli.endpoint.ok_or("explicit --endpoint required")?,
-                json!({"op":"list","v":1}),
-            )
-            .await?;
+        Command::Capabilities | Command::Capture(_) | Command::Run { .. } => unreachable!(),
+        Command::List {
+            interface,
+            capability,
+        } => {
+            let addr = cli.endpoint.ok_or("explicit --endpoint required")?;
+            if report.is_none() && (interface.is_some() || capability.is_some()) {
+                return Err("use --json --summary".into());
+            }
+            let response = network::request(&addr, json!({"op":"list","v":1})).await?;
             if response["event"] != "inventory" || !response["interfaces"].is_array() {
                 return Err("invalid inventory".into());
+            }
+            if let Some(run) = report {
+                return run.inventory(response, interface, capability, &addr);
             }
             println!("{response}");
             Ok(())
@@ -397,10 +508,67 @@ async fn run(mut cli: Cli) -> Result<()> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
-    let mut cli = Cli::parse();
+    let mut cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) if e.use_stderr() && std::env::args_os().any(|v| v == "--summary") => {
+            return failure("invalid_arguments");
+        }
+        Err(e) => e.exit(),
+    };
     cli.json |= matches!(cli.command, Command::Update { json: true, .. });
     let structured = cli.json;
-    match run(cli).await {
+    if matches!(cli.command, Command::Capabilities) {
+        println!(
+            "{}",
+            json!({
+                "scope":"client","version":VERSION,
+                "summary":["list","serial","image","flash","job","jobs","debug"],
+                "serial":["strong-id","steps","expect","expect-uint","end","fail","check","background"],
+                "flash":["plan","check","boot","wait"],
+                "job":["archive","verify","wait"],
+                "command_appends_lf":true
+            })
+        );
+        return std::process::ExitCode::SUCCESS;
+    }
+    if let Command::Capture(query) = cli.command {
+        match query.read().await {
+            Ok(value) => {
+                println!("{value}");
+                return if value["gap"] == true
+                    || value["pending"] == true
+                    || value["matched"] == false
+                {
+                    std::process::ExitCode::FAILURE
+                } else {
+                    std::process::ExitCode::SUCCESS
+                };
+            }
+            Err(_) => return failure("invalid_capture"),
+        }
+    }
+    if let Command::Run { id, full } = cli.command {
+        match agent::load(id) {
+            Ok(data) => {
+                let s = &data["summary"];
+                println!("{}", if full && !cli.summary { &data } else { s });
+                return if s["status"] == "succeeded" {
+                    std::process::ExitCode::SUCCESS
+                } else {
+                    std::process::ExitCode::FAILURE
+                };
+            }
+            Err(_) => return failure("incomplete_evidence"),
+        }
+    }
+    if cli.summary {
+        return if execute(cli).await {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
+    match run(cli, None).await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             if structured {
@@ -431,4 +599,98 @@ fn hex(bytes: &[u8]) -> String {
         write!(s, "{b:02x}").unwrap();
     }
     s
+}
+
+fn failure(code: &str) -> std::process::ExitCode {
+    println!(
+        "{}",
+        json!({"version":1,"operation":"cli","target":null,"stage":"prepare","error":code,"status":"failed","replay":false,"next":"check","elapsed_ms":0,"evidence":null})
+    );
+    std::process::ExitCode::FAILURE
+}
+
+async fn execute(cli: Cli) -> bool {
+    let op = match &cli.command {
+        Command::List { .. } => "list",
+        Command::Debug { .. } => "debug",
+        Command::Flash(_) => "flash",
+        Command::Job { .. } => "job",
+        Command::Jobs { .. } => "jobs",
+        Command::Image { .. } => "image",
+        Command::Serial(_) => "serial",
+        _ => {
+            let _ = failure("unsupported");
+            return false;
+        }
+    };
+    let mut collector = None;
+    if let Command::Serial(c) = &cli.command
+        && c.background
+    {
+        if !c.collecting() {
+            let _ = failure("unsupported");
+            return false;
+        }
+        match std::env::var("LABDOCK_COLLECTOR") {
+            Ok(v) => {
+                let Ok(id) = uuid::Uuid::parse_str(&v) else {
+                    return false;
+                };
+                collector = Some(id);
+            }
+            Err(_) => {
+                return match agent::capture::start().await {
+                    Ok(v) => {
+                        println!("{v}");
+                        true
+                    }
+                    Err(_) => {
+                        let _ = failure("registration_failed");
+                        false
+                    }
+                };
+            }
+        }
+    }
+    let Ok(mut run_info) = agent::Run::new(
+        op,
+        cli.selection,
+        collector.unwrap_or_else(uuid::Uuid::new_v4),
+    ) else {
+        let _ = failure("incomplete_evidence");
+        return false;
+    };
+    let _owner = if collector.is_some() {
+        let Ok(lock) = agent::capture::lock(&mut run_info) else {
+            return false;
+        };
+        Some(lock)
+    } else {
+        None
+    };
+    let timeout =
+        std::time::Duration::from_millis(cli.timeout_ms.unwrap_or(if collector.is_some() {
+            86400000
+        } else {
+            330000
+        }));
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("SIGTERM handler");
+    let result = tokio::select! {
+        biased;
+        _=terminate.recv()=>Err("cancelled".into()),
+        _=tokio::signal::ctrl_c()=>Err("cancelled".into()),
+        _=tokio::time::sleep(timeout)=>Err("timeout".into()),
+        res=run(cli,Some(&mut run_info))=>res,
+    };
+    let result = match result {
+        Err(e) if e.to_string() == "timeout" && op == "serial" => Err(match run_info.delivery {
+            agent::Delivery::Acknowledged => "application_timeout",
+            agent::Delivery::Unknown => "delivery_unknown",
+            _ => "timeout",
+        }
+        .into()),
+        other => other,
+    };
+    run_info.finish(result).await
 }

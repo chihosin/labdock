@@ -115,7 +115,15 @@ esac
     def test_skill(self):
         for _ in range(2):
             self.cli("skill", "install")
-            for file in ["SKILL.md", "agents/openai.yaml"]:
+            for file in [
+                "SKILL.md",
+                "agents/openai.yaml",
+                "serial.md",
+                "flash.md",
+                "recovery.md",
+                "debug.md",
+                "sharing.md",
+            ]:
                 self.assertEqual(
                     (self.skill / file).read_bytes(),
                     (Path(".agents/skills/meshbus-labdock") / file).read_bytes(),

@@ -52,6 +52,40 @@ struct Service {
     state: Option<std::path::PathBuf>,
 }
 
+fn fixture_inventory(service: &Service, draining: bool, start: std::time::Instant) -> Value {
+    let instance = service.instance;
+    let interfaces = service.endpoints.list();
+    let mut features = vec![
+        "fixture_rsp",
+        "fixture_debug",
+        "v2_echo",
+        "fixture_raw",
+        "serial_close_on_gap",
+        "serial_control",
+        "shared_console",
+        "console_replay",
+    ];
+    if service.jobs.is_some() {
+        features.extend([
+            "task_summary",
+            "task_instance",
+            "task_wait",
+            "fixture_jobs",
+            "fixture_upload",
+        ])
+    }
+    let starts = service
+        .jobs
+        .as_ref()
+        .map(|j| j.starts.load(std::sync::atomic::Ordering::Relaxed));
+    let inventory = json!({"v":1,"event":"inventory","instance_id":instance,
+            "features":features,"fixture_starts":starts,"fixture_waiters":service.jobs.as_ref().map(|j| j.waiting()),"mode":"manual","interfaces":interfaces,"inventory_us":start.elapsed().as_micros(),
+            "fixture_only":true,"draining":draining,"warnings":["synthetic only"],"open_attempts":service.endpoints.attempts.load(std::sync::atomic::Ordering::Relaxed),
+            "denied_device_requests":service.endpoints.denied.load(std::sync::atomic::Ordering::Relaxed),
+            "discovery":{"serial":"fresh"},"max_chunk":wire::CHUNK});
+    inventory
+}
+
 async fn handle(
     mut stream: TcpStream,
     service: Service,
@@ -97,6 +131,41 @@ async fn handle(
             })
             .map_err(|_| io::Error::other("dashboard busy"));
     }
+    if request["op"] == "list" && request["then"] == "serial" {
+        if service.draining.load(Ordering::Acquire) {
+            return wire::send(&mut stream, &error("busy")).await;
+        }
+        let mut inv = if service.physical {
+            let Some(v) = crate::hardware::live::serial_inventory(
+                &service.endpoints,
+                service.instance,
+                service.grants.clone(),
+            )
+            .await
+            else {
+                return wire::send(&mut stream, &error("discovery_failed")).await;
+            };
+            v
+        } else {
+            fixture_inventory(&service, false, std::time::Instant::now())
+        };
+        inv["continue_serial"] = json!(true);
+        wire::send(&mut stream, &inv).await?;
+        request = wire::receive(&mut stream, 5).await?;
+        if request["op"] != "serial"
+            || request["expected_instance_id"] != service.instance.to_string()
+            || !request["expected_identity"].is_string()
+            || request["close_on_gap"] != true
+            || auth.as_ref().is_some_and(|a| {
+                !service
+                    .access
+                    .as_ref()
+                    .is_some_and(|access| access.authorized(a.id))
+            })
+        {
+            return wire::send(&mut stream, &error("invalid")).await;
+        }
+    }
     if request["op"] == "serial"
         && let Some(id) = request["interface"].as_str()
     {
@@ -132,7 +201,10 @@ async fn handle(
         Value::Null
     };
     if service.physical {
-        let _permit = if matches!(request["op"].as_str(), Some("list" | "job")) {
+        let _permit = if matches!(
+            request["op"].as_str(),
+            Some("list" | "job" | "program_check")
+        ) {
             None
         } else {
             let Ok(permit) = service.streams.try_acquire() else {
@@ -140,6 +212,24 @@ async fn handle(
             };
             Some(permit)
         };
+        if request["op"] == "program_check" {
+            request["op"] = json!("upgrade");
+            let approved = request["expected_instance_id"] == instance.to_string()
+                && request["version"] == 2
+                && service.grants.as_ref().is_some_and(|gs| {
+                    crate::hardware::live::ApprovedUpload::validate(gs, &request).is_ok()
+                        && request["interface"]
+                            .as_str()
+                            .and_then(|id| gs.get(id))
+                            .is_some_and(|g| gs.available(g))
+                });
+            return wire::send(
+                &mut stream,
+                &json!({"v":1,"event":"program_check","instance_id":instance,
+                "task_id":request["task_id"],"approved":approved}),
+            )
+            .await;
+        }
         if request["op"] == "job_history" {
             let Some(dir) = service
                 .state
@@ -188,35 +278,7 @@ async fn handle(
     let start = std::time::Instant::now();
     let reply = match request["op"].as_str() {
         Some("list") => {
-            let interfaces = service.endpoints.list();
-            let mut features = vec![
-                "fixture_rsp",
-                "fixture_debug",
-                "v2_echo",
-                "fixture_raw",
-                "serial_close_on_gap",
-                "serial_control",
-                "shared_console",
-                "console_replay",
-            ];
-            if service.jobs.is_some() {
-                features.extend([
-                    "task_summary",
-                    "task_instance",
-                    "task_wait",
-                    "fixture_jobs",
-                    "fixture_upload",
-                ])
-            }
-            let starts = service
-                .jobs
-                .as_ref()
-                .map(|j| j.starts.load(std::sync::atomic::Ordering::Relaxed));
-            let inventory = json!({"v":1,"event":"inventory","instance_id":instance,
-            "features":features,"fixture_starts":starts,"fixture_waiters":service.jobs.as_ref().map(|j| j.waiting()),"mode":"manual","interfaces":interfaces,"inventory_us":start.elapsed().as_micros(),
-            "fixture_only":true,"draining":draining,"warnings":["synthetic only"],"open_attempts":service.endpoints.attempts.load(std::sync::atomic::Ordering::Relaxed),
-            "denied_device_requests":service.endpoints.denied.load(std::sync::atomic::Ordering::Relaxed),
-            "discovery":{"serial":"fresh"},"max_chunk":wire::CHUNK});
+            let inventory = fixture_inventory(&service, draining, start);
             with_tasks(inventory, tasks)
         }
         Some("upgrade" | "serial" | "debug") => {

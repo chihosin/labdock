@@ -3,6 +3,8 @@
 These are design constraints and implementation notes. For the shipping
 command set, accepted payloads and limits, see the [user guide](../README.md)
 and [physical protocol](protocol/physical.md).
+See [bounded operations](protocol/agent-workflows.md) for optional client
+results, service capabilities and evidence retention.
 
 ## Deployment contract
 

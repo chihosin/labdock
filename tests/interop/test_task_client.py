@@ -348,6 +348,12 @@ class TaskClient(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.cli("job", self.uid))[0], 0)
         self.assertEqual(read_receipt(self.path)["ranges"], progress)
         self.assertEqual(await recover(ranges=progress), 0)
+        code, out, err = await self.cli(
+            "--json", "--summary", "job", self.uid, "--archive", archive
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["verified_addresses"], [0x10000])
+        self.assertLessEqual(len(out), 1024)
         alternate = [
             high | {"state": "unchanged"},
             low | {"state": "started"},

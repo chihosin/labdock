@@ -53,6 +53,10 @@ def project_files(worktree):
         "LICENSE",
         "install.sh",
         ".agents/skills/meshbus-labdock/SKILL.md",
+        *(
+            f".agents/skills/meshbus-labdock/{name}.md"
+            for name in ("serial", "flash", "recovery", "debug", "sharing")
+        ),
         "packaging/openwrt/setup.sh",
     ):
         if Path(name) not in paths:

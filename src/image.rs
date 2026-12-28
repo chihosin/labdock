@@ -1,5 +1,6 @@
 pub(crate) mod esp;
 pub(crate) mod mcuboot;
+pub mod plan;
 use crate::Result;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -53,7 +54,7 @@ impl Image {
         Ok(())
     }
 
-    fn elf(&mut self, mut file: File, size: u64) -> Result<()> {
+    fn elf(&mut self, mut file: impl Read + Seek, size: u64) -> Result<()> {
         fn u16_at(buf: &[u8], i: usize) -> u64 {
             u16::from_le_bytes(buf[i..i + 2].try_into().unwrap()) as u64
         }
@@ -115,7 +116,7 @@ impl Image {
         Ok(())
     }
 
-    fn hex(&mut self, file: File) -> Result<()> {
+    fn hex(&mut self, file: impl Read) -> Result<()> {
         let mut reader = BufReader::new(file);
         let mut base = 0u64;
         let mut line = Vec::new();
@@ -168,6 +169,15 @@ fn parse(path: &Path, address: Option<u64>, range: std::ops::Range<u64>) -> Resu
     let meta = file.metadata()?;
     let size = meta.len();
     check(meta.is_file() && size <= 128 << 20)?;
+    parse_data(path, address, range, file, size)
+}
+fn parse_data(
+    path: &Path,
+    address: Option<u64>,
+    range: std::ops::Range<u64>,
+    file: impl Read + Seek,
+    size: u64,
+) -> Result<Image> {
     let mut image = Image {
         range,
         ..Default::default()
@@ -242,10 +252,19 @@ pub fn physical(target: &str, specs: &[String], base: Option<&str>) -> Result<Ph
         }
         check(total <= 0x400000 && segments.len() <= MAX_SEGMENTS)?;
     }
+    compose(target, segments, base.map(binary).transpose()?)
+}
+
+fn compose(
+    target: &str,
+    mut segments: Vec<(u64, Vec<u8>)>,
+    base: Option<(u64, Vec<u8>)>,
+) -> Result<Physical> {
+    let preserve = base.is_some();
     segments.sort_unstable_by_key(|s| s.0);
     let (start, mut bytes, previous_md5) = if let Some(base) = base {
         check(matches!(target, "esp32c3" | "esp32s3" | "esp32c6"))?;
-        let (a, b) = binary(base)?;
+        let (a, b) = base;
         check(a % 4096 == 0 && b.len().is_multiple_of(4096) && segments[0].0 / 4096 == a / 4096)?;
         let digest = crate::hex(&md5::Md5::digest(&b));
         (a, b, Some(digest))
@@ -255,7 +274,7 @@ pub fn physical(target: &str, specs: &[String], base: Option<&str>) -> Result<Ph
     let mut end = start;
     for (at, part) in segments {
         let next = at + part.len() as u64;
-        if base.is_some() {
+        if preserve {
             check(at >= end && at / 4096 <= end.div_ceil(4096))?;
             let offset = usize::try_from(at - start)?;
             check(offset + part.len() <= bytes.len())?;
@@ -270,7 +289,7 @@ pub fn physical(target: &str, specs: &[String], base: Option<&str>) -> Result<Ph
         }
         end = next;
     }
-    if base.is_some() {
+    if preserve {
         check(end.next_multiple_of(4096) == start + bytes.len() as u64)?;
     }
     let address = u32::try_from(start)?;

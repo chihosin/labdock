@@ -91,7 +91,25 @@ class SerialSafety(unittest.IsolatedAsyncioTestCase):
 
         async def peer(r, w):
             try:
-                await receive(r)
+                req = await receive(r)
+                if req["op"] == "list":
+                    await send(
+                        w,
+                        event="inventory",
+                        fixture_only=False,
+                        instance_id="11111111-1111-4111-8111-111111111111",
+                        features=["serial_close_on_gap"],
+                        interfaces=[
+                            {
+                                "id": "serial-live",
+                                "state": "online",
+                                "strong_identity": True,
+                                "identity": "test",
+                            }
+                        ],
+                    )
+                    return
+                self.assertEqual(req["expected_identity"], "test")
                 await send(w, event="ready")
                 await send(w, event="state", state="connected")
                 if not await r.read(1):

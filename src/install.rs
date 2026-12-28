@@ -215,23 +215,56 @@ impl Skill {
                 "openai.yaml",
                 include_bytes!("../.agents/skills/meshbus-labdock/agents/openai.yaml").as_slice(),
             ),
+            (
+                &path,
+                "serial.md",
+                include_bytes!("../.agents/skills/meshbus-labdock/serial.md").as_slice(),
+            ),
+            (
+                &path,
+                "flash.md",
+                include_bytes!("../.agents/skills/meshbus-labdock/flash.md").as_slice(),
+            ),
+            (
+                &path,
+                "recovery.md",
+                include_bytes!("../.agents/skills/meshbus-labdock/recovery.md").as_slice(),
+            ),
+            (
+                &path,
+                "debug.md",
+                include_bytes!("../.agents/skills/meshbus-labdock/debug.md").as_slice(),
+            ),
+            (
+                &path,
+                "sharing.md",
+                include_bytes!("../.agents/skills/meshbus-labdock/sharing.md").as_slice(),
+            ),
         ];
         let marker = path.join(".labdock");
         let present = path.try_exists()?;
+        let mut managed = files.len();
         if present {
             let mut hashes = String::new();
             if path.is_symlink() || agents.is_symlink() || marker.is_symlink() || !marker.is_file()
             {
                 return Err("unmanaged Skill directory; keep it or move it aside first".into());
             }
-            for (dir, name, _) in files {
+            let saved = fs::read_to_string(&marker)?;
+            if saved.len() == 128 {
+                managed = 2;
+                if files[managed..].iter().any(|(dir,name,_)|!matches!(dir.join(name).symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound)){
+                    return Err("Skill references already exist".into())
+                }
+            }
+            for &(dir, name, _) in &files[..managed] {
                 let file = dir.join(name);
                 if file.is_symlink() || !file.is_file() {
                     return Err("Skill files changed; refusing to replace them".into());
                 }
                 hashes.push_str(&hex(&Sha256::digest(fs::read(file)?)));
             }
-            if fs::read_to_string(&marker)? != hashes {
+            if saved != hashes {
                 return Err("Skill has local edits; refusing to overwrite them".into());
             }
         }
@@ -248,7 +281,7 @@ impl Skill {
             }
             Self::Uninstall => {
                 if present {
-                    for (dir, name, _) in files {
+                    for &(dir, name, _) in &files[..managed] {
                         fs::remove_file(dir.join(name))?;
                     }
                     fs::remove_file(marker)?;

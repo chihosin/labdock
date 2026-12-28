@@ -1,6 +1,6 @@
 // Physical receipts are durable. In-memory job ownership always belongs to
 // the current instance, including when the same endpoint is reused.
-use super::transfer::{observe_full, read_archive};
+use super::transfer::{read_archive, validate_full};
 use crate::Result;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs, io, path::Path};
@@ -39,7 +39,7 @@ fn load(dir: &Path, id: Uuid) -> Result<Value> {
     if !matches!(marker.symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound) {
         return Err("reconcile the pending board".into());
     }
-    observe_full(task, Some(false), None, Some((dir, id)))?;
+    validate_full(task, Some(false), Some((dir, id)))?;
     Ok(result)
 }
 

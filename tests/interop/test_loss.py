@@ -13,7 +13,17 @@ class Loss(unittest.IsolatedAsyncioTestCase):
 
             async def peer(r, w, calls=calls, writes=writes, fault=fault):
                 try:
-                    calls.append(await receive(r))
+                    q = await receive(r)
+                    if q["op"] == "list":
+                        await send(
+                            w,
+                            event="inventory",
+                            fixture_only=True,
+                            instance_id="11111111-1111-4111-8111-111111111111",
+                            features=["serial_close_on_gap"],
+                        )
+                        return
+                    calls.append(q)
                     await send(w, event="ready")
                     if fault == "early":
                         return

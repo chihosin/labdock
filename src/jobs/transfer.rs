@@ -1,4 +1,5 @@
 use super::manifest::Manifest;
+use crate::agent::{Delivery, Run};
 use crate::{
     Result, hex,
     network::{connect, request},
@@ -94,10 +95,21 @@ pub struct Flash {
     target: Option<String>,
     #[arg(
         long,
-        required = true,
+        required_unless_present = "plan",
         help = "BIN@ADDRESS, Intel HEX or R2 ARM ELF. Repeat for multiple inputs"
     )]
     image: Vec<String>,
+    /// Use the reviewed plan and revalidate all source files.
+    #[arg(long,conflicts_with_all=["image","preserve_from","fixture_only"])]
+    plan: Option<PathBuf>,
+    /// Only compare metadata. Never upload or reserve a task.
+    #[arg(long, requires = "plan", conflicts_with = "wait")]
+    check: bool,
+    /// Register a read-only handoff and require a new complete boot line.
+    #[arg(long,requires_all=["plan","wait","grant"])]
+    boot: Option<String>,
+    #[arg(long,requires="boot",value_parser=clap::value_parser!(u64).range(1..=300000))]
+    boot_ms: Option<u64>,
     #[arg(
         long,
         requires = "grant",
@@ -115,7 +127,7 @@ pub struct Flash {
     wait: bool,
     #[arg(
         long,
-        required_unless_present = "fixture_only",
+        required_unless_present_any = ["fixture_only","check"],
         conflicts_with = "fixture_only"
     )]
     grant: Option<Uuid>,
@@ -155,8 +167,9 @@ pub(crate) fn default_receipts() -> Result<PathBuf> {
 }
 
 pub struct Receipt {
+    bounded: bool,
     path: PathBuf,
-    data: Value,
+    pub(super) data: Value,
     saved: Option<Value>,
 }
 
@@ -260,10 +273,9 @@ fn verify_ranges(task: &Value, journal: Option<(&Path, Uuid)>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn observe_full(
+pub(super) fn validate_full(
     task: &Value,
     fixture: Option<bool>,
-    receipt: Option<&mut Receipt>,
     journal: Option<(&Path, Uuid)>,
 ) -> Result<()> {
     if task.get("summary").is_some_and(|v| v != false)
@@ -282,9 +294,6 @@ pub(super) fn observe_full(
         }
         verify_ranges(task, journal)?;
     }
-    if let Some(receipt) = receipt {
-        return receipt.observe(task);
-    }
     let fingerprint = super::manifest::fingerprint(
         task["interface"].as_str().ok_or("missing interface")?,
         &task["files"],
@@ -296,7 +305,24 @@ pub(super) fn observe_full(
     Ok(())
 }
 
+async fn observe_full(
+    task: &Value,
+    fixture: Option<bool>,
+    receipt: Option<&mut Receipt>,
+    journal: Option<(&Path, Uuid)>,
+) -> Result<()> {
+    validate_full(task, fixture, journal)?;
+    if let Some(receipt) = receipt {
+        receipt.observe(task).await?;
+    }
+    Ok(())
+}
+
 impl Receipt {
+    pub fn verify(&self, path: &Path, run: &mut Run) -> Result<()> {
+        super::recovery::verify(&self.data, path, run)
+    }
+
     pub fn exists(dir: &Path, id: Uuid) -> io::Result<bool> {
         match dir.join(format!("{id}.json")).symlink_metadata() {
             Ok(_) => Ok(true),
@@ -305,15 +331,16 @@ impl Receipt {
         }
     }
 
-    fn new(dir: &Path, id: Uuid) -> Self {
+    fn new(dir: &Path, id: Uuid, bounded: bool) -> Self {
         Self {
+            bounded,
             path: dir.join(format!("{id}.json")),
             data: Value::Null,
             saved: None,
         }
     }
 
-    fn lock(dir: &Path) -> Result<fs::File> {
+    async fn lock(dir: &Path, bounded: bool) -> Result<fs::File> {
         if !dir.exists() {
             fs::DirBuilder::new()
                 .recursive(true)
@@ -333,13 +360,29 @@ impl Receipt {
             .open(dir.join("receipts.lock"))?;
         // Independent CLI processes share this directory. Hold the lock
         // only for local receipt I/O, never across a network request.
-        lock.lock()?;
+        if bounded {
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(250);
+            loop {
+                match lock.try_lock() {
+                    Ok(()) => break,
+                    Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+                    Err(fs::TryLockError::WouldBlock) => {
+                        if tokio::time::Instant::now() >= deadline {
+                            return Err("busy".into());
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                }
+            }
+        } else {
+            lock.lock()?;
+        }
         Ok(lock)
     }
 
-    fn save(&mut self, state: &str) -> Result<()> {
+    async fn save(&mut self, state: &str) -> Result<()> {
         let dir = self.path.parent().ok_or("invalid receipt path")?;
-        let _lock = Self::lock(dir)?;
+        let _lock = Self::lock(dir, self.bounded).await?;
         self.data["state"] = json!(state);
         if let Some(previous) = &self.saved {
             let current = read_archive(&self.path)?;
@@ -378,12 +421,12 @@ impl Receipt {
         Ok(())
     }
 
-    pub fn load(dir: &Path, id: Uuid, addr: &str) -> Result<(Self, Uuid)> {
+    pub async fn load(dir: &Path, id: Uuid, addr: &str, bounded: bool) -> Result<(Self, Uuid)> {
         if !dir.try_exists()? {
             return Err("missing receipt directory".into());
         }
-        let _lock = Self::lock(dir)?;
-        let mut receipt = Self::new(dir, id);
+        let _lock = Self::lock(dir, bounded).await?;
+        let mut receipt = Self::new(dir, id, bounded);
         let mut data = read_archive(&receipt.path)?;
         receipt.saved = Some(data.clone());
         let computed = super::manifest::fingerprint(
@@ -419,7 +462,7 @@ impl Receipt {
         Ok((receipt, instance))
     }
 
-    pub fn archive(&mut self, path: &Path, id: Uuid, instance: Uuid) -> Result<Value> {
+    pub async fn archive(&mut self, path: &Path, id: Uuid, instance: Uuid) -> Result<Value> {
         let meta = path.symlink_metadata()?;
         let value = if meta.is_dir() {
             if meta.permissions().mode() & 0o077 != 0 {
@@ -476,11 +519,12 @@ impl Receipt {
             Some(false),
             Some(self),
             meta.is_dir().then_some((path, id)),
-        )?;
+        )
+        .await?;
         Ok(task.clone())
     }
 
-    fn pending(&mut self, state: &str) -> Result<()> {
+    async fn pending(&mut self, state: &str) -> Result<()> {
         let previous = self.data["state"].as_str().ok_or("invalid receipt")?;
         if terminal(previous) {
             return Err("terminal receipt conflict".into());
@@ -491,12 +535,12 @@ impl Receipt {
             _ => return Err("invalid task state".into()),
         };
         if advance {
-            self.save(state)?;
+            self.save(state).await?;
         }
         Ok(())
     }
 
-    fn observe(&mut self, task: &Value) -> Result<()> {
+    async fn observe(&mut self, task: &Value) -> Result<()> {
         if self
             .data
             .get("fixture_only")
@@ -517,7 +561,7 @@ impl Receipt {
         }
         let state = task["state"].as_str().ok_or("missing state")?;
         if !terminal(state) {
-            return self.pending(state);
+            return self.pending(state).await;
         }
         let previous = self.data["state"].as_str().ok_or("invalid receipt")?;
         if terminal(previous) && previous != state {
@@ -537,7 +581,7 @@ impl Receipt {
             }
         }
         if changed {
-            self.save(state)?
+            self.save(state).await?
         }
         Ok(())
     }
@@ -549,6 +593,7 @@ impl Flash {
         addr: &str,
         controller: String,
         profile: crate::console::Profile,
+        mut report: Option<&mut Run>,
     ) -> Result<()> {
         if self.image.len() > 16
             || (self.fixture_only && !addr.parse::<SocketAddr>()?.ip().is_loopback())
@@ -559,12 +604,61 @@ impl Flash {
             .interface
             .or(profile.interface)
             .ok_or("missing interface")?;
-        let target = self.target.or(profile.target).ok_or("missing target")?;
+        if self.check && report.is_none() {
+            return Err("use --json --summary".into());
+        }
+        if let Some(run) = report.as_deref_mut() {
+            run.summary["stage"] = json!("plan");
+            if self.check {
+                run.summary["check"] = json!("blocked");
+            }
+        }
+        let plan = self
+            .plan
+            .as_deref()
+            .map(crate::image::plan::Plan::load)
+            .transpose()?;
+        let target = self
+            .target
+            .or(profile.target)
+            .or_else(|| plan.as_ref()?.record["target"].as_str().map(str::to_owned))
+            .ok_or("missing target")?;
         let target = if self.fixture_only {
             target.as_str()
         } else {
             crate::physical_target(&target)
         };
+        if let Some(p) = &plan {
+            if p.record["target"] != target {
+                return Err("invalid_plan".into());
+            }
+            if let Some(run) = report.as_deref_mut() {
+                run.summary["plan_sha256"] = p.record["sha256"].clone();
+                run.detail["plan"] = p.record.clone();
+            }
+        }
+        if let Some(run) = report.as_deref_mut() {
+            if self.check && self.grant.is_none() {
+                return Err("blocked".into());
+            }
+            if let Some(previous) = run.selection {
+                let record = crate::agent::load(previous)?;
+                if record["summary"]["check"] == "ready"
+                    && (plan.is_none()
+                        || record["summary"]["operation"] != "flash"
+                        || record["summary"]["plan_sha256"] != run.summary["plan_sha256"]
+                        || record["detail"]["grant"] != json!(self.grant)
+                        || record["detail"]["rewrite_matching"] != self.rewrite_matching)
+                {
+                    return Err("invalid_plan".into());
+                }
+            }
+            run.detail["rewrite_matching"] = json!(self.rewrite_matching);
+            run.summary["stage"] = json!("inventory");
+            if self.check {
+                run.summary["check"] = json!("unknown");
+            }
+        }
         let address = endpoint(addr)?;
         let inv = request(addr, json!({"v":1,"op":"list"})).await?;
         let purpose = if self.fixture_only {
@@ -576,6 +670,28 @@ impl Flash {
         } else {
             "managed_c6"
         };
+        if let Some(run) = report.as_deref_mut()
+            && !self.fixture_only
+        {
+            if self.check {
+                run.summary["check"] = json!("blocked");
+            }
+            let (row, _) = crate::labels::select(&inv, &interface)?;
+            if row["discovery_state"] != "fresh"
+                || inv["draining"].as_bool().is_none()
+                || row["pending"].as_bool().is_none()
+            {
+                if self.check {
+                    run.summary["check"] = json!("unknown");
+                }
+                return Err("unknown".into());
+            }
+            run.bind(&inv, row, addr)?;
+            if !row["operation"].is_null() || row["pending"] == true {
+                return Err("busy".into());
+            }
+            run.detail["grant"] = json!(self.grant);
+        }
         if inv["fixture_only"] != self.fixture_only
             || !inv["features"]
                 .as_array()
@@ -616,7 +732,18 @@ impl Flash {
         let mut block = vec![0; wire::CHUNK];
         let mut total = 0;
         let mut previous_md5 = None;
-        if let Some(count) = ranges {
+        if let Some(plan) = plan {
+            if ranges.as_ref().map_or(1, |n| n.as_u64().unwrap_or(0)) != plan.parts.len() as u64
+                || (plan.parts.len() > 1 && self.rewrite_matching)
+            {
+                return Err("invalid_plan".into());
+            }
+            for part in plan.parts {
+                files.push(crate::image::artifact(part.address, &part.bytes));
+                previous_md5 = part.previous_md5;
+                inputs.push(Box::new(io::Cursor::new(part.bytes)));
+            }
+        } else if let Some(count) = ranges {
             if count != self.image.len()
                 || self.image.len() < 2
                 || self.preserve_from.is_some()
@@ -678,16 +805,92 @@ impl Flash {
             msg["previous_md5"] = json!(previous);
         }
         let manifest = Manifest::parse(&msg)?;
+        if let Some(run) = report.as_deref_mut() {
+            run.detail["files"] = json!(files);
+            run.detail["fingerprint"] = json!(manifest.fingerprint);
+        }
+        if self.plan.is_some() {
+            let supported = inv["features"]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|f| f == "program_check"));
+            if let Some(run) = report.as_deref_mut() {
+                run.summary["stage"] = json!("preflight");
+                if self.check {
+                    run.summary["check"] = json!("unknown");
+                }
+            }
+            if !supported {
+                return Err("unknown".into());
+            }
+            let mut check = msg.clone();
+            check["op"] = json!("program_check");
+            let reply = request(addr, check).await?;
+            if reply["event"] != "program_check"
+                || reply["instance_id"] != instance.to_string()
+                || reply["task_id"] != id.to_string()
+                || !reply["approved"].is_boolean()
+            {
+                return Err("unknown".into());
+            }
+            if reply["approved"] != true {
+                if self.check
+                    && let Some(run) = report.as_deref_mut()
+                {
+                    run.summary["check"] = json!("blocked");
+                }
+                return Err("blocked".into());
+            }
+            if self.check {
+                let run = report.ok_or("missing summary")?;
+                run.summary["check"] = json!("ready");
+                run.summary["runtime"] =
+                    json!(["lease", "handle", "grant", "image", "verification"]);
+                return Ok(());
+            }
+        }
+        if let Some(run) = report.as_deref_mut() {
+            run.summary["task_id"] = json!(id);
+            run.summary["stage"] = json!("receipt");
+            run.summary["upload"] =
+                json!({"total":manifest.total,"read":0,"sent":0,"confirmed":null,"written":null});
+            run.save()?;
+        }
         let dir = self.receipts.map_or_else(default_receipts, Ok)?;
-        let mut receipt = Receipt::new(&dir, id);
+        let mut receipt = Receipt::new(&dir, id, report.is_some());
         receipt.data = json!({"version":1,"fixture_only":self.fixture_only,"endpoint":address,"task_id":id,"instance_id":instance,
             "interface":interface,"identity":identity,"strong_identity":true,"controller":controller,
             "target":target,"options":manifest.options,"files":files,"fingerprint":manifest.fingerprint});
         if self.grant.is_some() {
             receipt.data[purpose] = json!(true)
         }
-        receipt.save("prepared")?;
+        let boot = if let Some(marker) = self.boot {
+            if !inv["features"].as_array().is_some_and(|a| {
+                ["monitor_handoff", "shared_console"]
+                    .iter()
+                    .all(|f| a.iter().any(|v| v == *f))
+            }) {
+                return Err("unsupported".into());
+            }
+            Some(
+                crate::console::boot::Boot::arm(
+                    addr,
+                    &msg,
+                    marker,
+                    self.boot_ms.unwrap_or(15000),
+                    report.as_deref_mut().ok_or("use --json --summary")?,
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+        receipt.save("prepared").await?;
         let mut stream = connect(addr).await?;
+        if let Some(run) = report.as_deref_mut() {
+            run.summary["stage"] = json!("admission");
+            run.delivery = Delivery::Unknown;
+            run.save()?;
+        }
         wire::send(&mut stream, &msg).await?;
         let ready = wire::receive(&mut stream, 30).await?;
         if ready["event"] == "task" {
@@ -697,10 +900,19 @@ impl Flash {
                 return Err(UnconfirmedFlash(id, "unexpected retained task".into()).into());
             }
             observe_full(task, Some(self.fixture_only), Some(&mut receipt), None)
+                .await
                 .map_err(|e| UnconfirmedFlash(id, e.to_string()))?;
             let state = task["state"].as_str().ok_or("missing state")?;
-            if terminal(state) {
-                return print_task(task);
+            if let Some(run) = report.as_deref_mut() {
+                run.delivery = Delivery::Accepted;
+            }
+            if terminal(state) || (!self.wait && report.is_some()) {
+                print_task(task, report)?;
+                return if boot.is_some() {
+                    Err("incomplete".into())
+                } else {
+                    Ok(())
+                };
             }
             if !self.wait {
                 println!(
@@ -709,7 +921,11 @@ impl Flash {
                 );
                 return Ok(());
             }
-            return wait_task(addr, id, instance, &mut receipt).await;
+            wait_task(addr, id, instance, &mut receipt, report.as_deref_mut()).await?;
+            if let Some(b) = boot {
+                return b.finish(report.ok_or("missing summary")?).await;
+            }
+            return Ok(());
         }
         if ready["event"] != "upgraded"
             || ready["version"] != 2
@@ -719,7 +935,11 @@ impl Flash {
         {
             return Err("upload not admitted, use job".into());
         }
-        receipt.save("uploading")?;
+        if let Some(run) = report.as_deref_mut() {
+            run.summary["stage"] = json!("upload");
+            run.summary["admitted"] = json!(true);
+        }
+        receipt.save("uploading").await?;
         let mut payload = vec![0; wire::CHUNK + 10];
         for (index, mut file) in inputs.into_iter().enumerate() {
             let mut offset = 0u64;
@@ -728,10 +948,27 @@ impl Flash {
             while offset < size {
                 let n = (size - offset).min(wire::CHUNK as u64) as usize;
                 payload[2..10].copy_from_slice(&offset.to_be_bytes());
+                if let Some(run) = report.as_deref_mut() {
+                    let upload = &mut run.summary["upload"];
+                    upload["index"] = json!(index);
+                    upload["size"] = json!(size);
+                    upload["read"] = json!(offset);
+                    upload["sent"] = json!(offset);
+                }
                 file.read_exact(&mut payload[10..10 + n])?;
+                if let Some(run) = report.as_deref_mut() {
+                    run.summary["upload"]["read"] = json!(offset + n as u64);
+                }
                 send(&mut stream, 7, &payload[..10 + n]).await?;
                 offset += n as u64;
+                if let Some(run) = report.as_deref_mut() {
+                    run.summary["upload"]["sent"] = json!(offset);
+                }
             }
+        }
+        if let Some(run) = report.as_deref_mut() {
+            run.summary["stage"] = json!("commit");
+            run.save()?;
         }
         let mut reply = timeout(HEADER, async {
             send(&mut stream, 8, &[]).await?;
@@ -750,11 +987,24 @@ impl Flash {
         {
             return Err(UnconfirmedFlash(id, "invalid acceptance".into()).into());
         }
+        if let Some(run) = report.as_deref_mut() {
+            run.delivery = Delivery::Accepted;
+            run.summary["stage"] = json!("accepted");
+            run.summary["upload"]["confirmed"] = json!(manifest.total);
+        }
         receipt
             .save("accepted")
+            .await
             .map_err(|e| UnconfirmedFlash(id, e.to_string()))?;
         if self.wait {
-            return wait_task(addr, id, instance, &mut receipt).await;
+            wait_task(addr, id, instance, &mut receipt, report.as_deref_mut()).await?;
+            if let Some(b) = boot {
+                return b.finish(report.ok_or("missing summary")?).await;
+            }
+            return Ok(());
+        }
+        if report.is_some() {
+            return Err("incomplete".into());
         }
         reply["receipt"] = json!(receipt.path);
         println!("{reply}");
@@ -762,7 +1012,26 @@ impl Flash {
     }
 }
 
-pub(crate) fn print_task(task: &Value) -> Result<()> {
+pub(crate) fn print_task(task: &Value, report: Option<&mut Run>) -> Result<()> {
+    if let Some(run) = report {
+        run.detail["task"] = task.clone();
+        run.summary["stage"] = json!("task");
+        run.summary["task_id"] = task["id"].clone();
+        run.summary["task_state"] = task["state"].clone();
+        run.summary["programmed"] = json!(task["programmed"].as_bool());
+        run.summary["verification"] = json!(
+            task["verification"]
+                .as_str()
+                .filter(|s| matches!(*s, "rom_md5" | "rram_readback"))
+        );
+        run.summary["boot"] = json!("unknown");
+        run.summary["health"] = json!("unknown");
+        return match task["state"].as_str() {
+            Some("succeeded") => Ok(()),
+            Some("failed" | "interrupted") => Err("task_failed".into()),
+            _ => Err("incomplete".into()),
+        };
+    }
     println!("{task}");
     if matches!(task["state"].as_str(), Some("failed" | "interrupted")) {
         return Err("programming did not succeed, do not replay".into());
@@ -770,21 +1039,42 @@ pub(crate) fn print_task(task: &Value) -> Result<()> {
     Ok(())
 }
 
-async fn wait_task(addr: &str, id: Uuid, instance: Uuid, receipt: &mut Receipt) -> Result<()> {
+async fn wait_task(
+    addr: &str,
+    id: Uuid,
+    instance: Uuid,
+    receipt: &mut Receipt,
+    mut report: Option<&mut Run>,
+) -> Result<()> {
+    if let Some(run) = report.as_deref_mut() {
+        run.summary["stage"] = json!("wait");
+        run.save()?;
+    }
     let task = query(addr, id, instance, Some(receipt), true)
         .await
         .map_err(|e| UnconfirmedFlash(id, e.to_string()))?;
-    print_task(&task)
+    print_task(&task, report)
 }
 
 pub(crate) async fn query(
     endpoint: &str,
     task_id: Uuid,
     expected_instance_id: Uuid,
-    mut receipt: Option<&mut Receipt>,
+    receipt: Option<&mut Receipt>,
     wait: bool,
 ) -> Result<Value> {
     let inv = request(endpoint, json!({"v":1,"op":"list"})).await?;
+    query_from(&inv, endpoint, task_id, expected_instance_id, receipt, wait).await
+}
+
+pub(super) async fn query_from(
+    inv: &Value,
+    endpoint: &str,
+    task_id: Uuid,
+    expected_instance_id: Uuid,
+    mut receipt: Option<&mut Receipt>,
+    wait: bool,
+) -> Result<Value> {
     let feature = |name: &str| {
         inv["features"]
             .as_array()
@@ -817,7 +1107,7 @@ pub(crate) async fn query(
         {
             return Err("outcome_unknown".into());
         }
-        observe_full(task, fixture, Some(receipt), None)?;
+        observe_full(task, fixture, Some(receipt), None).await?;
         return Ok(task.clone());
     }
     let long = feature("task_wait");
@@ -857,11 +1147,12 @@ pub(crate) async fn query(
                 return Err("invalid task summary".into());
             }
             if let Some(r) = receipt.as_deref_mut() {
-                r.pending(task["state"].as_str().ok_or("missing state")?)?;
+                r.pending(task["state"].as_str().ok_or("missing state")?)
+                    .await?;
             }
         } else {
             summary = false;
-            observe_full(task, fixture, receipt.as_deref_mut(), None)?;
+            observe_full(task, fixture, receipt.as_deref_mut(), None).await?;
         }
         match task["state"].as_str() {
             Some("uploading" | "running") if wait => {
