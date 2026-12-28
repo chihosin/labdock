@@ -8,10 +8,45 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import probes
 import release
+import sources
 
 
 class Release(unittest.TestCase):
+    def test_only_reviewed_archives_use_workspace_license(self):
+        name = Path("probe-rs-0.32.0.crate")
+        self.assertIn(b"Apache License", sources.workspace_notice(name, "MIT OR Apache-2.0"))
+        with self.assertRaises(ValueError):
+            sources.workspace_notice(name, "MIT")
+        with self.assertRaises(ValueError):
+            sources.workspace_notice(Path("probe-rs-0.33.0.crate"), "Apache-2.0")
+
+    def test_worktree_rename_preserves_strict_release_inputs(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(sources, "ROOT", Path(d)):
+            root = Path(d)
+            subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+            for name in (
+                "Cargo.toml", "Cargo.lock", "build.rs", "src/main.rs", "LICENSE", "install.sh",
+                ".agents/skills/meshbus-labdock/SKILL.md", "packaging/openwrt/setup.sh",
+                *probes.INPUTS, "src/old.rs",
+            ):
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+            subprocess.run(["git", "add", "-f", "."], cwd=d, check=True)
+            (root / "src/old.rs").rename(root / "src/new.rs")
+            with self.assertRaisesRegex(ValueError, "regular source file"):
+                sources.project_files(False)
+            files = sources.project_files(True)
+            self.assertIn(Path("src/new.rs"), files)
+            self.assertNotIn(Path("src/old.rs"), files)
+            for required in ("build.rs", "src/main.rs", *probes.INPUTS):
+                (root / required).unlink()
+                with self.assertRaisesRegex(ValueError, "missing release input"):
+                    sources.project_files(True)
+                (root / required).touch()
+
     def test_tags(self):
         for tag in ["v1.2.3", "v0.1.0-rc.2", "v1.0.0-beta"]:
             self.assertTrue(release.TAG.fullmatch(tag))
@@ -35,6 +70,21 @@ class Release(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "build path"):
                 release.check_binary(binary, "macos", "arm64")
+
+    def test_only_the_intact_embedded_algorithm_is_exempt(self):
+        import hashlib
+
+        header = bytes.fromhex("cffaedfe0c0000010000000002000000")
+        blob = b"fixture/home/upstream/data"
+        spec = (blob.index(b"/home/"), len(blob), hashlib.sha256(blob).hexdigest())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(release, "TI_ALGORITHMS", [spec]):
+            binary = Path(tmp) / "labdock"
+            binary.write_bytes(header + blob)
+            release.check_binary(binary, "macos", "arm64")
+            for data in (blob[:-1], blob + b"/home/builder", blob.replace(b"data", b"test")):
+                binary.write_bytes(header + data)
+                with self.assertRaisesRegex(ValueError, "build path"):
+                    release.check_binary(binary, "macos", "arm64")
 
     def test_linux_segments(self):
         with tempfile.TemporaryDirectory() as tmp:

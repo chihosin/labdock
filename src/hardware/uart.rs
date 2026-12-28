@@ -1,5 +1,6 @@
-use super::transport::{echo_request, receive};
+mod echo;
 use crate::{Result, serial::Profile};
+use echo::{echo_request, receive, submit_echo};
 use serde_json::{Value, json};
 use std::{
     fs::{File, OpenOptions},
@@ -53,7 +54,7 @@ pub(super) fn run(
                 let text = nonce.as_bytes()[..16].try_into().unwrap();
                 let request = echo_request(seq, text);
                 let now = Instant::now();
-                blocked += super::transport::submit_echo(
+                blocked += submit_echo(
                     &*f,
                     request.len(),
                     now + std::time::Duration::from_secs(2),
@@ -341,4 +342,20 @@ fn automatic_pty_is_exclusive_and_reusable_after_disconnect() {
             &settings(&File::open(path).unwrap()).unwrap()
         ));
     }
+}
+
+// Only report overruns when the driver provides a counter. Losing a previously
+// readable counter also invalidates the stream's continuity.
+pub(crate) fn overruns(file: &std::fs::File) -> Option<(i32, i32)> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        // linux/serial.h serial_icounter_struct, including reserved[9].
+        let mut counters = [0_i32; 20];
+        if unsafe { libc::ioctl(file.as_raw_fd(), libc::TIOCGICOUNT, counters.as_mut_ptr()) } == 0 {
+            return Some((counters[7], counters[10]));
+        }
+    }
+    let _ = file;
+    None
 }

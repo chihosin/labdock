@@ -11,6 +11,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+import probes
 from release import ARCHES, SYSTEMS, digest
 
 
@@ -42,6 +43,8 @@ def smoke(dist, tag):
             == "GPL-3.0-or-later"
         )
         for f in (
+            "build.rs",
+            *probes.INPUTS,
             "src/main.rs",
             "packaging/openwrt/setup.sh",
             ".agents/skills/meshbus-labdock/SKILL.md",
@@ -53,12 +56,24 @@ def smoke(dist, tag):
             f"{p['name']}-{p['version']}.crate": p.get("checksum")
             for p in lock["package"]
         }
+        for name, checksum in probes.CHECKSUMS.items():
+            filename = f"{name}-{probes.VERSION}.crate"
+            assert checksums[filename] is None
+            checksums[filename] = checksum
         crates = [
             Path(n).name for n in tar.getnames() if n.startswith(base + "/crates/")
         ]
         assert any(n.startswith("serialport-") for n in crates)
-        assert not any(n.startswith(("espflash-", "probe-rs-")) for n in crates)
+        for dependency in ("probe-rs", "probe-rs-target", "probe-rs-espressif", "espflash"):
+            expected = {
+                f"{p['name']}-{p['version']}.crate"
+                for p in lock["package"] if p["name"] == dependency
+            }
+            assert expected and expected.issubset(crates), dependency
+        notices = read("THIRD-PARTY-NOTICES.txt")
+        assert read("packaging/LICENSE-APACHE") in notices
         for name in crates:
+            assert (Path(name).stem + "  ").encode() in notices
             assert hashlib.sha256(read("crates/" + name)).hexdigest() == checksums[name]
 
     for arch in ARCHES:

@@ -131,7 +131,10 @@ exit 0
 
     def assert_fenced(self, fail=""):
         self.assertNotEqual(self.execute(fail=fail).returncode, 0)
-        self.assertEqual(len(list(self.receipts.glob("*.pending"))), 1)
+        self.assertEqual(
+            list(self.receipts.glob("*.pending")),
+            [self.receipts / ("r2-" + "d" * 64 + ".pending")],
+        )
         self.case["run"] = str(uuid.uuid4())
         self.assertNotEqual(self.execute(host="alias").returncode, 0)
         self.assertEqual(len(self.trace.read_text().splitlines()), 1)

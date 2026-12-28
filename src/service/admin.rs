@@ -1,7 +1,7 @@
 //! Shared owner loop. Supervisor start/stop and drain stay on the local bridge.
 mod console;
-use super::{Directory, Registry, Service};
-use crate::{Result, labels::write_private};
+use super::{Registry, Service};
+use crate::{Result, state::write_private};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -242,7 +242,7 @@ impl Manager {
         if service.draining.load(Ordering::Acquire) {
             return Err("busy");
         }
-        if !service.locks.iter().all(Directory::intact) {
+        if !service.storage_intact() {
             return Err("storage");
         }
         toggle(
@@ -263,7 +263,7 @@ impl Manager {
         let method = req["method"].as_str().unwrap_or("");
         let data = &req["input"];
         let dir = service.state.as_deref().unwrap();
-        if !service.locks.iter().all(Directory::intact) {
+        if !service.storage_intact() {
             service.freeze();
         }
         let mut scan = None;
@@ -276,7 +276,7 @@ impl Manager {
             fail("running")
         } else if data["revision"] != self.revision.to_string() {
             fail("conflict")
-        } else if !service.locks.iter().all(Directory::intact) {
+        } else if !service.storage_intact() {
             fail("storage")
         } else {
             let draining = service.draining.load(Ordering::Acquire);

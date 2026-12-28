@@ -1,5 +1,5 @@
 use super::{proof, read, valid_name};
-use crate::{Result, labels::write_private, wire};
+use crate::{Result, state::write_private, wire};
 use ed25519_dalek::{Signer, SigningKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,13 +29,13 @@ struct Hosts {
     hosts: BTreeMap<String, Host>,
 }
 fn load() -> io::Result<Hosts> {
-    match crate::state_root() {
+    match crate::state::root() {
         Some(dir) => read(&dir.join("hosts.json")),
         None => Ok(Hosts::default()),
     }
 }
 fn locked_state() -> Result<(PathBuf, fs::File, Hosts)> {
-    let dir = crate::state_root().ok_or("set XDG_STATE_HOME or HOME")?;
+    let dir = crate::state::root().ok_or("set XDG_STATE_HOME or HOME")?;
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -177,7 +177,7 @@ impl Pair {
                 .parse::<IpAddr>()
                 .map(|ip| SocketAddr::new(ip, 48200))
         })?;
-        crate::physical::validate_address(endpoint)?;
+        crate::network::validate_address(endpoint)?;
         if self
             .name
             .as_deref()
@@ -227,7 +227,7 @@ impl Pair {
         }
         let address = endpoint.to_string();
         if let Some(host) = previous {
-            let mut stream = crate::dial(&address).await?;
+            let mut stream = crate::network::dial(&address).await?;
             if let Some(reply) = verify_host(&mut stream, host).await? {
                 let name = profile.as_deref().ok_or("missing profile")?;
                 let server_name = reply["server_name"]
@@ -284,7 +284,7 @@ impl Pair {
         let mut secret = [0; 32];
         getrandom::fill(&mut secret).map_err(|_| "random key generation failed")?;
         let key = SigningKey::from_bytes(&secret);
-        let mut stream = crate::dial(&endpoint.to_string()).await?;
+        let mut stream = crate::network::dial(&endpoint.to_string()).await?;
         let mut pending = checked(
             prove(
                 &mut stream,
@@ -373,7 +373,7 @@ impl Clients {
         } else {
             let addr = addr.ok_or("specify --endpoint, a paired host, or clients --socket")?;
             let instance = input["instance"].clone();
-            crate::request(addr,json!({"v":1,"op":"dashboard","body":{"method":method,"input":input,"instance_id":instance}})).await?
+            crate::network::request(addr,json!({"v":1,"op":"dashboard","body":{"method":method,"input":input,"instance_id":instance}})).await?
         };
         if reply["ok"] != true {
             return Err(reply["error"].to_string().into());

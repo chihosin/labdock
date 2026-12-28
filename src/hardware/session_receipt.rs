@@ -8,6 +8,12 @@ use std::{
 };
 use uuid::Uuid;
 
+// Existing receipts use the original fixture names for every board in each family.
+pub(crate) fn pending_path(dir: &Path, esp: bool, serial: &str) -> PathBuf {
+    let prefix = if esp { "c6" } else { "r2" };
+    dir.join(format!("{prefix}-{serial}.pending"))
+}
+
 pub(super) fn absent(path: &Path) -> bool {
     matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
@@ -23,8 +29,8 @@ pub(super) enum Action {
         step: bool,
     },
     EspJtagInspect,
-    Interactive(crate::riscv::Access),
-    Riscv(crate::riscv::Policy),
+    Interactive(crate::debug::riscv::Access),
+    Riscv(crate::debug::riscv::Policy),
     EspRomReset,
     R2Digest,
     R2Session(crate::debug::arm::Policy),
@@ -72,22 +78,22 @@ impl Reservation {
             return Err("private receipt directory required".into());
         }
         let directory = File::open(dir)?;
-        let (family, operation) = match &action {
-            Action::S3DualSnapshot => ("c6", "s3-dual-snapshot"),
-            Action::S3Dual(_) => ("c6", "s3-dual"),
-            Action::S3Session { .. } => ("c6", "s3-session"),
-            Action::S3 { step } => ("c6", if *step { "step" } else { "s3-snapshot" }),
-            Action::EspJtagInspect => ("c6", "esp-jtag-inspect"),
-            Action::Interactive(_) => ("c6", "interactive"),
-            Action::Riscv(_) => ("c6", "riscv-session"),
-            Action::EspRomReset => ("c6", "rom-reset"),
-            Action::R2Digest => ("r2", "r2-digest"),
-            Action::R2Session(policy) => ("r2", policy.action()),
-            Action::C6 { step } => ("c6", if *step { "step" } else { "read" }),
-            Action::Program { esp, .. } => (if *esp { "c6" } else { "r2" }, "program"),
-            Action::R2 { reset } => ("r2", super::session::r2_op(*reset)),
+        let (esp, operation) = match &action {
+            Action::S3DualSnapshot => (true, "s3-dual-snapshot"),
+            Action::S3Dual(_) => (true, "s3-dual"),
+            Action::S3Session { .. } => (true, "s3-session"),
+            Action::S3 { step } => (true, if *step { "step" } else { "s3-snapshot" }),
+            Action::EspJtagInspect => (true, "esp-jtag-inspect"),
+            Action::Interactive(_) => (true, "interactive"),
+            Action::Riscv(_) => (true, "riscv-session"),
+            Action::EspRomReset => (true, "rom-reset"),
+            Action::R2Digest => (false, "r2-digest"),
+            Action::R2Session(policy) => (false, policy.action()),
+            Action::C6 { step } => (true, if *step { "step" } else { "read" }),
+            Action::Program { esp, .. } => (*esp, "program"),
+            Action::R2 { reset } => (false, crate::debug::arm::r2_op(*reset)),
         };
-        let pending = dir.join(format!("{family}-{serial}.pending"));
+        let pending = pending_path(dir, esp, serial);
         let request = dir.join(format!("{run}.request"));
         let report = dir.join(format!("{run}.json"));
         if !absent(&report) || !absent(&pending) {

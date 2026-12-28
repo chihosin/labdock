@@ -1,5 +1,9 @@
 use super::manifest::Manifest;
-use crate::{Result, connect, hex, request, wire};
+use crate::{
+    Result, hex,
+    network::{connect, request},
+    wire,
+};
 use clap::Args;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -146,7 +150,7 @@ pub(super) fn read_archive(path: &Path) -> Result<Value> {
 }
 
 pub(crate) fn default_receipts() -> Result<PathBuf> {
-    let root = crate::state_root().ok_or("set --receipts or an absolute state directory")?;
+    let root = crate::state::root().ok_or("set --receipts or an absolute state directory")?;
     Ok(root.join("receipts"))
 }
 
@@ -327,7 +331,9 @@ impl Receipt {
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW)
             .open(dir.join("receipts.lock"))?;
-        lock.try_lock()?;
+        // Independent CLI processes share this directory. Hold the lock
+        // only for local receipt I/O, never across a network request.
+        lock.lock()?;
         Ok(lock)
     }
 
@@ -432,14 +438,10 @@ impl Receipt {
             {
                 return Err("journal mismatch".into());
             }
-            let family = if self.data["options"]["target"] == "nrf54l15" {
-                "r2"
-            } else {
-                "c6"
-            };
-            let marker = path.join(format!("{family}-{serial}.pending"));
+            let esp = self.data["options"]["target"] != "nrf54l15";
+            let marker = crate::hardware::pending_path(path, esp, serial);
             if !matches!(marker.symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound) {
-                if family == "c6"
+                if esp
                     && let Some(files) = self.data["files"].as_array().filter(|f| f.len() > 1)
                     && read_archive(&marker).is_ok_and(|v| v == record)
                     && let Ok(events) = journal_ranges(path, id, files)

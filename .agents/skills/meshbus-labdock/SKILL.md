@@ -93,6 +93,12 @@ mean the port is idle. Never interrupt a bridge, flash or debugger.
 
 ## Choose one authorized operation
 
+Prefer `flash` for supported firmware writes. The device host runs the
+accepted task and records its result. Use `bridge serial` for a separately
+authorized external tool when compatibility requires it. A bridge only
+reports a serial session. It creates no programming receipt. Never switch
+to a bridge to bypass a missing grant or retry an uncertain write.
+
 Check the installed subcommand help. Use the operator's approved device and
 action. A serial open can change lines. Debug attach can halt the CPU.
 The server enforces the grant. Do not issue new grants to recover a session.

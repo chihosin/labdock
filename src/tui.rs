@@ -952,7 +952,7 @@ pub async fn select(
     loop {
         if refresh {
             refresh = false;
-            let Ok(mut inventory) = crate::discover() else {
+            let Ok(mut inventory) = crate::hardware::live::discover() else {
                 panel.unavailable();
                 continue;
             };

@@ -1,7 +1,9 @@
 pub(crate) mod arm;
 pub(crate) mod control;
 mod native;
+pub(crate) mod riscv;
 mod rsp;
+pub(crate) mod xtensa;
 
 use crate::{hex, registry::Registry, service::error, wire};
 pub use native::client;

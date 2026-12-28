@@ -26,9 +26,9 @@ impl Port<'_> {
 
 impl Port<'_> {
     pub fn stream(&mut self, intf: &nusb::Interface, first: u32) -> Result<()> {
-        use crate::debug;
+        use crate::riscv;
         use serde_json::json;
-        let before = debug::checked(intf, "observe", |_| Ok(()))?;
+        let before = riscv::c6_session(intf, "observe", |_| Ok(()), None)?;
         if before["errors"] != 0 || before["count"] != first {
             return Err("unexpected stream baseline".into());
         }
@@ -39,7 +39,7 @@ impl Port<'_> {
             while start.elapsed() < Duration::from_secs(60) {
                 if reader.is_none() && start.elapsed() >= Duration::from_secs(10) {
                     reader = Some(scope.spawn(|| {
-                        debug::checked(intf, "ram", |_| Ok(())).map_err(|e| e.to_string())
+                        riscv::c6_session(intf, "ram", |_| Ok(()), None).map_err(|e| e.to_string())
                     }));
                 }
                 let seq = first + times.len() as u32;
@@ -63,7 +63,7 @@ impl Port<'_> {
                 .map_err(|_| "worker panic")??;
             Ok((times, elapsed, ram))
         })?;
-        let after = debug::checked(intf, "observe", |_| Ok(()))?;
+        let after = riscv::c6_session(intf, "observe", |_| Ok(()), None)?;
         if after["count"] != first as usize + times.len()
             || after["errors"] != 0
             || after["reset"] != before["reset"]

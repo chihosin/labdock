@@ -78,6 +78,14 @@ intended stable version. Never reuse a release tag.
 ### Corresponding source and notices
 
 Use Python 3.11 or newer and the Rust version pinned in the workflow.
+Run `python3 packaging/probes.py` before the first Cargo command and after
+checkout changes. The script verifies the two 0.32.0 archive hashes, applies
+the [patches](../patches/) with Git and prepares ignored Cargo path dependencies
+in `.local/probes/`. It prefers the archive's `crates/` directory and local caches.
+Use `--offline` to forbid downloading missing crates from crates.io.
+Use `--check` to compare the complete trees with the expected patched sources
+without downloading or replacing them. Edit patches, never generated files.
+
 After `cargo fetch --locked`, assemble the four native executables from
 a clean checkout. Set `TAG` to the intended tag, including the leading v.
 For a private local rehearsal with untracked inputs add `--worktree`
@@ -89,17 +97,28 @@ python3 packaging/smoke_release.py dist "$TAG"
 ```
 
 The `labdock-<version>-source.tar.gz` asset contains project files,
-the locked build and installation scripts, the embedded Skill, the Rust
+the locked build and installation scripts, both probe patches, the embedded Skill, the Rust
 standard library notices and the original Cargo archives under `crates/`.
 The archive includes the unmodified MPL-2.0 serialport source.
 `THIRD-PARTY-NOTICES.txt` lists direct, transitive and build dependencies
-across all four targets and includes the musl notice. The hardware
-[catalog](../src/hardware/catalog.json) contains metadata and algorithm
-counts. The probe and ESP libraries used for comparison are development
-dependencies.
+across all four targets and includes the musl notice. The binary includes probe-rs and its
+Espressif plugin. Their locked archives include target descriptions and
+flash algorithms. The build script serializes every family from that registry
+separately. The binary includes all families. B01 and probe operations decode
+only the requested families, without external files.
+[The workspace license](LICENSE-APACHE) comes from
+[probe-rs at the packaged revision](https://github.com/probe-rs/probe-rs/blob/48f5e4d53c690a1d40c2454033c6f785b4f4f95c/LICENSE-APACHE).
+The package script uses this text for specific versions declaring
+Apache-2.0 that omit the license file. Review the list in
+[sources.py](sources.py), target data and embedded algorithms before
+distributing a dependency update. The upstream CC13XX, CC26XX, CC23XX
+and CC27XX target data includes build paths in three precompiled flash
+algorithms. The private path check accepts only exact copies of those
+instruction blocks at the recorded offsets. It still rejects any local path
+outside those blocks. LabDock does not grant access to these targets.
 
 To build the CLI from the extracted project, set `LABDOCK_RELEASE_VERSION`
-to the release version without the leading v. Run
+to the release version without the leading v. Run `python3 packaging/probes.py --offline`, then
 `cargo build --locked --release --bin labdock`. Cargo resolves dependencies
 through its normal registry and cache. The supplied archives are the
 corresponding sources. They do not replace Cargo's index. A clean machine
@@ -153,7 +172,7 @@ stops and disables the idle service. All modes preserve private state.
 
 Start in the repository root on Apple silicon with Rust 1.100.1, the
 aarch64-unknown-linux-musl target, the locked Cargo cache, otool, LLVM
-readelf and Python 3. Run serially.
+readelf and Python 3. Prepare the probe sources as above. Run serially.
 
 ```sh
 python -m unittest discover -s packaging

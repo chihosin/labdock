@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     ffi::CString,
-    io,
+    fs, io,
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::{Path, PathBuf},
     sync::{
@@ -42,7 +42,8 @@ use uuid::Uuid;
 const DISK: usize = 256 << 20;
 const ACTIVE: u32 = 8;
 const RETAIN: usize = 256;
-const WAITERS: usize = 4;
+// Each admitted flash --wait needs a long poll until the task completes.
+pub(crate) const WAITERS: usize = ACTIVE as usize;
 
 struct Entry {
     state: watch::Sender<Value>,
@@ -549,4 +550,59 @@ fn summary(record: &Value) -> Value {
                 "bytes":record["files"].as_array().into_iter().flatten().filter_map(|f|f["size"].as_u64()).fold(0u64,u64::saturating_add),
                 "verification":record["verification"],"programmed":record["programmed"],
                 "message":record["message"],"fixture_only":record["fixture_only"]})
+}
+
+// Called only after locking the private staging root. Never follow links,
+// delete payloads, or infer a job outcome from missing scratch data.
+pub(crate) fn cleanup_staging(root: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    fn owned(dir: &fs::DirEntry, prefix: &str) -> io::Result<bool> {
+        let name = dir.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_prefix(prefix)) else {
+            return Ok(false);
+        };
+        let meta = dir.metadata()?;
+        Ok(meta.is_dir()
+            && meta.uid() == unsafe { libc::geteuid() }
+            && meta.mode() & 0o077 == 0
+            && Uuid::parse_str(id).is_ok_and(|u| u.get_version_num() == 4 && u.to_string() == id))
+    }
+    fn empty(path: &Path) -> io::Result<()> {
+        if fs::read_dir(path)?.next().is_none() {
+            fs::remove_dir(path)?;
+        }
+        Ok(())
+    }
+    for stage in fs::read_dir(root)? {
+        let stage = stage?;
+        if !owned(&stage, "stage-")? {
+            continue;
+        }
+        for task in fs::read_dir(stage.path())? {
+            let task = task?;
+            if owned(&task, "")? {
+                empty(&task.path())?;
+            }
+        }
+        empty(&stage.path())?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cleanup_preserves_payloads_and_symlinks() {
+    use std::os::unix::fs::{DirBuilderExt, symlink};
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let stage = root.join(format!("stage-{}", Uuid::new_v4()));
+    let kept = stage.join(Uuid::new_v4().to_string());
+    let stale = stage.join(Uuid::new_v4().to_string());
+    let link = root.join(format!("stage-{}", Uuid::new_v4()));
+    for path in [&root, &stage, &kept, &stale] {
+        fs::DirBuilder::new().mode(0o700).create(path).unwrap();
+    }
+    fs::write(kept.join("0"), "data").unwrap();
+    symlink(&stage, &link).unwrap();
+    cleanup_staging(&root).unwrap();
+    assert!(link.is_symlink() && kept.join("0").exists() && !stale.exists());
+    fs::remove_dir_all(root).unwrap();
 }

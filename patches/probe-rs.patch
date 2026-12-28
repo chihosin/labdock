@@ -1,0 +1,336 @@
+--- a/src/architecture/riscv/dtm/jtag_dtm.rs
++++ b/src/architecture/riscv/dtm/jtag_dtm.rs
+@@ -94,7 +94,50 @@
+         Self { probe, state }
+     }
+
+-    fn transform_dmi_result(response_bits: &BitSlice) -> Result<u32, DmiOperationError> {
++    /// Queue a DMI request without flushing, retrying or changing idle cycles.
++    pub fn queue_request(
++        probe: &mut impl crate::probe::RawJtagIo,
++        abits: u32,
++        op: DmiOperation,
++    ) -> Result<(), RiscvError> {
++        let address = match op {
++            DmiOperation::NoOp => 0,
++            DmiOperation::Read { address } | DmiOperation::Write { address, .. } => address,
++        };
++        if !(1..=32).contains(&abits) || address >> abits != 0 {
++            return Err(RiscvError::DtmOperationFailed);
++        }
++        crate::probe::common::prepare_write_register(
++            probe,
++            DMI_ADDRESS,
++            &op.to_byte_batch(),
++            abits + DMI_ADDRESS_BIT_OFFSET,
++            false,
++        )?;
++        Ok(())
++    }
++
++    /// Issue a single request and response. Never clear errors, reset or retry.
++    pub fn access_once(
++        probe: &mut (impl crate::probe::RawJtagIo + JtagAccess),
++        abits: u32,
++        op: DmiOperation,
++    ) -> Result<u32, RiscvError> {
++        Self::queue_request(probe, abits, op)?;
++        let reply = probe.write_dr(
++            &DmiOperation::NoOp.to_byte_batch(),
++            abits + DMI_ADDRESS_BIT_OFFSET,
++        )?;
++        Self::transform_dmi_result(&reply).map_err(|_| RiscvError::DtmOperationFailed)
++    }
++
++    /// Decode one captured DMI result, including an unaligned result in a packed batch.
++    pub fn transform_dmi_result<T: bitvec::store::BitStore>(
++        response_bits: &BitSlice<T>,
++    ) -> Result<u32, DmiOperationError> {
++        if !(34..=128).contains(&response_bits.len()) {
++            return Err(DmiOperationError::OperationFailed);
++        }
+         let response_value = response_bits.load_le::<u128>();
+
+         // Verify that the transfer was ok
+--- a/src/architecture/xtensa/mod.rs
++++ b/src/architecture/xtensa/mod.rs
+@@ -26,7 +26,16 @@
+     semihosting::{SemihostingCommand, decode_semihosting_syscall},
+ };
+
++#[allow(missing_docs)] // architectural register names and instruction mnemonics
+ pub(crate) mod arch;
++
++/// Low-level instruction encoding for callers managing debug execution themselves.
++pub mod instruction {
++    pub use super::arch::{
++        CpuRegister, SpecialRegister,
++        instruction::{Instruction, InstructionEncoding},
++    };
++}
+ pub mod xdm;
+
+ pub mod communication_interface;
+--- a/src/architecture/xtensa/xdm.rs
++++ b/src/architecture/xtensa/xdm.rs
+@@ -17,13 +17,18 @@
+ use super::communication_interface::XtensaError;
+
+ const NARADR_OCDID: u8 = 0x40;
+-const NARADR_DCRSET: u8 = 0x43;
+-const NARADR_DCRCLR: u8 = 0x42;
+-const NARADR_DSR: u8 = 0x44;
+-const NARADR_DDR: u8 = 0x45;
++/// Nexus register address for DCRSET.
++pub const NARADR_DCRSET: u8 = 0x43;
++/// Nexus register address for DCRCLR.
++pub const NARADR_DCRCLR: u8 = 0x42;
++/// Nexus register address for DSR.
++pub const NARADR_DSR: u8 = 0x44;
++/// Nexus register address for DDR.
++pub const NARADR_DDR: u8 = 0x45;
+ const NARADR_DDREXEC: u8 = 0x46;
+ // DIR0 that also executes when written
+-const NARADR_DIR0EXEC: u8 = 0x47;
++/// Nexus register address for DIR0EXEC.
++pub const NARADR_DIR0EXEC: u8 = 0x47;
+ // Assume we only support 16-24b instructions for now
+ const NARADR_DIR0: u8 = 0x48;
+
+@@ -175,6 +180,49 @@
+ }
+
+ impl<'probe> Xdm<'probe> {
++    /// Access one Nexus register without entering debug mode, clearing errors or replaying a batch.
++    pub fn nexus_once(
++        probe: &mut dyn JtagAccess,
++        address: u8,
++        write: Option<u32>,
++    ) -> Result<u32, XtensaError> {
++        if address > 0x7f {
++            return Err(XtensaError::RegisterNotAvailable);
++        }
++        let mut state = XdmState::default();
++        let mut xdm = Xdm::new(probe, &mut state);
++        let index = match write {
++            Some(value) => xdm.do_nexus_op((address << 1) | 1, value, transform_u32),
++            None => xdm.schedule_dbg_read(address),
++        };
++        let mut results = state
++            .queue
++            .execute(|queue| probe.write_register_batch(queue))
++            .map_err(|e| match e.error {
++                BatchError::Specific(error) => XtensaError::from(error),
++                BatchError::Probe(error) => XtensaError::from(error),
++            })?;
++        match results.take(index) {
++            Ok(CommandResult::U32(value)) => Ok(value),
++            _ => Err(XtensaError::BatchedResultNotAvailable),
++        }
++    }
++
++    /// Sample status without clearing sticky bits or entering debug mode.
++    pub fn power_status_once(probe: &mut dyn JtagAccess) -> Result<PowerStatus, XtensaError> {
++        Xdm::new(probe, &mut XdmState::default()).read_power_status()
++    }
++
++    /// Write power control without changing any other register.
++    pub fn power_control_once(
++        probe: &mut dyn JtagAccess,
++        control: PowerControl,
++    ) -> Result<(), XtensaError> {
++        Xdm::new(probe, &mut XdmState::default())
++            .pwr_write(PowerDevice::PowerControl, control.0)?;
++        Ok(())
++    }
++
+     pub(crate) fn new(probe: &'probe mut dyn JtagAccess, state: &'probe mut XdmState) -> Self {
+         // TODO implement openocd's esp32_queue_tdi_idle() to prevent potentially damaging flash ICs
+
+--- a/src/probe/cmsisdap/commands/mod.rs
++++ b/src/probe/cmsisdap/commands/mod.rs
+@@ -398,7 +398,6 @@
+ /// The command ID is always sent as the first byte for every command,
+ /// and also is the first byte of every response.
+ #[derive(Debug, Clone, Copy)]
+-#[expect(unused)]
+ pub enum CommandId {
+     Info = 0x00,
+     HostStatus = 0x01,
+--- a/src/probe/cmsisdap/commands/transfer/mod.rs
++++ b/src/probe/cmsisdap/commands/transfer/mod.rs
+@@ -173,6 +173,48 @@
+     }
+ }
+
++impl<F, E> super::super::swd_packet::SwdPacket<F>
++where
++    F: FnMut(&[u8]) -> Result<Vec<u8>, E>,
++    E: From<SendError>,
++{
++    /// Execute exactly one 64-byte SWD packet. None reads a register and Some writes it.
++    /// Reject partial prefixes and unknown status bits before publishing any words.
++    pub fn transfer(
++        &mut self,
++        ops: &[(RegisterAddress, Option<u32>)],
++        words: &mut [u32],
++    ) -> Result<(), E> {
++        let mut packet = [0; 64];
++        let count = ops.len();
++        let reads = words.len();
++        if count == 0
++            || count > 61
++            || reads > 15
++            || ops.iter().filter(|op| op.1.is_none()).count() != reads
++            || 3 + reads + 5 * (count - reads) > packet.len()
++        {
++            return Err(SendError::UnexpectedAnswer.into());
++        }
++        packet[0] = TransferRequest::COMMAND_ID as u8;
++        packet[2] = count as u8;
++        let mut size = 3;
++        for &(address, value) in ops {
++            let rw = if value.is_some() { RW::W } else { RW::R };
++            size += InnerTransferRequest::new(address, rw, value).to_bytes(&mut packet[size..])?;
++        }
++        let reply = (self.0)(&packet[..size])?;
++        if !reply.starts_with(&[packet[0], packet[2], Ack::Ok as u8]) || reply.len() < 3 + 4 * reads
++        {
++            return Err(SendError::UnexpectedAnswer.into());
++        }
++        for (out, bytes) in words.iter_mut().zip(reply[3..].as_chunks::<4>().0) {
++            *out = u32::from_le_bytes(*bytes);
++        }
++        Ok(())
++    }
++}
++
+ impl Request for TransferRequest {
+     const COMMAND_ID: CommandId = CommandId::Transfer;
+
+--- a/src/probe/cmsisdap/mod.rs
++++ b/src/probe/cmsisdap/mod.rs
+@@ -1,5 +1,8 @@
+ //! CMSIS-DAP probe implementation.
+ mod commands;
++
++/// Low-level SWD requests for an already claimed packet transport.
++pub mod swd_packet;
+ mod tools;
+
+ use crate::{
+--- /dev/null
++++ b/src/probe/cmsisdap/swd_packet.rs
+@@ -0,0 +1,81 @@
++use super::*;
++use commands::{Request, SendError};
++
++/// Single-flight SWD commands. The caller owns the transport and explicitly disconnects.
++/// No pending requests, deferred writes, retries or USB discovery.
++pub struct SwdPacket<F>(pub F);
++
++impl<F, E> SwdPacket<F>
++where
++    F: FnMut(&[u8]) -> Result<Vec<u8>, E>,
++    E: From<SendError>,
++{
++    fn command<R: Request>(&mut self, request: &R) -> Result<R::Response, E> {
++        let mut packet = [0; 64];
++        packet[0] = R::COMMAND_ID as u8;
++        let size = request.to_bytes(&mut packet[1..])?;
++        let reply = (self.0)(&packet[..=size])?;
++        if reply.len() < 2 || reply[0] != packet[0] {
++            return Err(SendError::UnexpectedAnswer.into());
++        }
++        request.parse_response(&reply[1..]).map_err(Into::into)
++    }
++
++    fn ok(status: Status) -> Result<(), E> {
++        if status == Status::DapOk {
++            Ok(())
++        } else {
++            Err(SendError::UnexpectedAnswer.into())
++        }
++    }
++
++    /// Select SWD and require a positive SWD response.
++    pub fn connect(&mut self) -> Result<(), E> {
++        match self.command(&ConnectRequest::Swd)? {
++            ConnectResponse::SuccessfulInitForSWD => Ok(()),
++            _ => Err(SendError::UnexpectedAnswer.into()),
++        }
++    }
++
++    /// Explicitly disconnect, propagating any failure.
++    pub fn disconnect(&mut self) -> Result<(), E> {
++        Self::ok(self.command(&DisconnectRequest)?.0)
++    }
++
++    /// Set the SWJ clock in hertz.
++    pub fn clock(&mut self, clock_speed_hz: u32) -> Result<(), E> {
++        Self::ok(self.command(&SWJClockRequest { clock_speed_hz })?.status)
++    }
++
++    /// Configure idle clocks and hardware WAIT retries. Do not use value matching.
++    pub fn configure(&mut self, idle_cycles: u8, wait_retry: u16) -> Result<(), E> {
++        Self::ok(
++            self.command(&ConfigureRequest {
++                idle_cycles,
++                wait_retry,
++                match_retry: 0,
++            })?
++            .status,
++        )
++    }
++
++    /// Select the default SWD turnaround and data phase.
++    pub fn configure_swd(&mut self) -> Result<(), E> {
++        Self::ok(self.command(&swd::configure::ConfigureRequest)?.status)
++    }
++
++    /// Send a byte-aligned SWJ sequence.
++    pub fn sequence(&mut self, data: &[u8]) -> Result<(), E> {
++        if data.is_empty() || data.len() > 32 {
++            return Err(SendError::UnexpectedAnswer.into());
++        }
++        let request = SequenceRequest::new(data, (data.len() * 8) as u8)
++            .map_err(|_| SendError::UnexpectedAnswer)?;
++        Self::ok(self.command(&request)?.0)
++    }
++
++    /// Sample pins without driving any output.
++    pub fn pins(&mut self) -> Result<u8, E> {
++        Ok(self.command(&SWJPinsRequest::from_raw_values(0, 0, 0))?.0)
++    }
++}
+--- a/src/probe/common.rs
++++ b/src/probe/common.rs
+@@ -485,7 +485,8 @@
+     Ok(())
+ }
+
+-fn shift_dr(
++/// Queue a DR shift on a raw probe, without reading captured bits or replaying a batch.
++pub fn shift_dr(
+     protocol: &mut impl RawJtagIo,
+     data: &[u8],
+     register_bits: usize,
+@@ -547,7 +548,7 @@
+     }
+ }
+
+-fn prepare_write_register(
++pub(crate) fn prepare_write_register(
+     protocol: &mut impl RawJtagIo,
+     address: u32,
+     data: &[u8],
+--- a/src/probe.rs
++++ b/src/probe.rs
+@@ -31,6 +31,7 @@
+ use bitvec::slice::BitSlice;
+ use bitvec::vec::BitVec;
+ use common::ScanChainError;
++pub use common::shift_dr;
+ use parking_lot::RwLock;
+ use probe_rs_target::ScanChainElement;
+ use serde::{Deserialize, Serialize};

@@ -1,7 +1,7 @@
 mod reconnect;
 mod shared;
 use crate::serial::control::{Action, Wiring, has_lines};
-use crate::{Result, connect, serial, wire};
+use crate::{Result, network::connect, serial, wire};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::Args;
 use serde::Deserialize;
@@ -264,7 +264,7 @@ impl Console {
         }
         let mut shortcuts = false;
         if self.follow || lines || action.is_some() || keyboard || shared {
-            let inventory = crate::request(addr, json!({"v":1,"op":"list"})).await?;
+            let inventory = crate::network::request(addr, json!({"v":1,"op":"list"})).await?;
             let supports = inventory["features"]
                 .as_array()
                 .is_some_and(|v| v.iter().any(|f| f == "serial_control"));
@@ -491,7 +491,7 @@ async fn reopen(
 ) -> Result<tokio::net::TcpStream> {
     loop {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        let Ok(inv) = crate::request(addr, json!({"v":1,"op":"list"})).await else {
+        let Ok(inv) = crate::network::request(addr, json!({"v":1,"op":"list"})).await else {
             continue;
         };
         if pin(request, &inv)? {

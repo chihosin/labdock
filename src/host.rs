@@ -1,6 +1,7 @@
 use crate::{Result, labels::Labels, service};
 use clap::Args;
 use serde_json::{Value, json};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 use std::{net::SocketAddr, path::PathBuf};
 
@@ -99,7 +100,7 @@ fn publication(rows: &[Value]) -> Result<(Vec<String>, Labels)> {
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or("missing identity")?;
-        let id = format!("serial-{}", &crate::hex(&Sha256::digest(identity))[..20]);
+        let id = crate::registry::serial_id(identity);
         if row["strong_identity"] != true || row["kind"] != "serial" || row["id"] != id {
             return Err("expected a strong serial discovery record".into());
         }
@@ -138,7 +139,7 @@ impl Host {
             let rows = data.get_mut("interfaces").ok_or("missing interfaces")?;
             return Ok(serde_json::from_value(rows.take())?);
         }
-        let current = crate::discover()?;
+        let current = crate::hardware::live::discover()?;
         let rows = current["interfaces"]
             .as_array()
             .ok_or("missing inventory")?;
@@ -163,7 +164,7 @@ impl Host {
             && !self.fixture_only
         {
             use std::os::unix::fs::DirBuilderExt;
-            let base = crate::state_root().ok_or("specify --state-dir")?;
+            let base = crate::state::root().ok_or("specify --state-dir")?;
             std::fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o700)

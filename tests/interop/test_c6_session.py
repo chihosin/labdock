@@ -139,7 +139,7 @@ done
     def test_persistent_unknown_across_alias_and_new_window(self):
         self.assertNotEqual(self.execute("--step", fail="crash").returncode, 0)
         pending = list(self.receipts.glob("*.pending"))
-        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending, [self.receipts / ("c6-" + "a" * 64 + ".pending")])
         self.assertEqual(json.loads(pending[0].read_text())["run"], self.run_id)
         self.run_id = str(uuid.uuid4())
         self.assertNotEqual(self.execute("--step", host="other-alias").returncode, 0)

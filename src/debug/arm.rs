@@ -289,3 +289,59 @@ fn r2_kmu_is_never_application_memory() {
         );
     }
 }
+
+pub(crate) fn measured_r2(variant: u32, cpuid: u32) -> bool {
+    (variant, cpuid) == (0x41414330, 0x411fd210)
+}
+
+pub(crate) fn r2_op(reset: bool) -> &'static str {
+    if reset { "r2-system-reset" } else { "r2-ficr" }
+}
+
+// A populated Nordic part field can also have revision zero. Only
+// accept it on paths that verify the actual part through FICR.
+pub(crate) fn accepts_target(id: u32, operation: &str) -> bool {
+    match id {
+        0x289 => true,
+        0x201c0289 => operation != "r2-system-reset",
+        0x001c0289 => matches!(operation, "r2-ficr" | "r2-digest" | "r2-program"),
+        _ => false,
+    }
+}
+pub(crate) fn validate_r2(obs: &Value, op: &str, reset: bool) -> crate::Result<()> {
+    let watch: [u32; 4] = serde_json::from_value(obs["watch_before"].clone())?;
+    let variant: u32 = serde_json::from_value(obs["variant"].clone())?;
+    let cpu: u32 = serde_json::from_value(obs["cpuid"].clone())?;
+    let entry: u32 = serde_json::from_value(obs["entry"].clone())?;
+    let exit: u32 = serde_json::from_value(obs["exit"].clone())?;
+    let cause: u32 = serde_json::from_value(obs["cause_before"].clone())?;
+    let after: u32 = serde_json::from_value(obs["cause_after"].clone())?;
+    if obs["operation"] != op
+        || obs["ap_idr"] != 0x84770001u32
+        || cpu & 0xff0ffff0 != 0x410fd210
+        || matches!(variant, 0 | 0xffffffff | 0x41414142)
+        || (!reset && cause != after)
+        || (entry | exit) & 0xa0003 != 0
+        || exit & (1 << 25) != 0
+        || (reset && (!measured_r2(variant, cpu) || watch[0] != 0 || watch[2] != 0))
+        || obs["dpidr"] != 0x6ba02477u32
+        || !accepts_target(serde_json::from_value(obs["targetid"].clone())?, op)
+        || ["initial_ctrl", "final_ctrl"].iter().any(|key| {
+            obs[*key]
+                .as_u64()
+                .is_none_or(|v| v > u32::MAX as u64 || v & 0xfc0000b3 != 0)
+        })
+        || obs["part"] != 0x54b15
+        || obs["ram_kib"] != 256
+        || obs["rram_kib"] != 1524
+        || obs["watch_after"] != serde_json::json!(watch)
+        || obs["running"] != true
+        || obs["system_reset"] != reset
+        || obs["reset_seen"] != reset
+        || obs["power_released"] != true
+        || obs["disconnected"] != true
+    {
+        return Err("unconfirmed R2 identity, core or exit".into());
+    }
+    Ok(())
+}

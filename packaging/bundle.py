@@ -10,6 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import probes
 from release import check_binary
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/lab"))
@@ -62,10 +63,14 @@ def verify(out):
 
 
 def source_hash():
+    for name in probes.CHECKSUMS:
+        probes.prepare(name, check=True)
     value = hashlib.sha256()
     for f in sorted(
         [
             Path("Cargo.toml"),
+            Path("build.rs"),
+            *map(Path, probes.INPUTS),
             Path("install.sh"),
             Path("packaging/openwrt/setup.sh"),
             Path(".agents/skills/meshbus-labdock/SKILL.md"),
@@ -73,7 +78,6 @@ def source_hash():
             Path("Cargo.lock"),
             Path(".cargo/config.toml"),
             *Path("src").rglob("*.rs"),
-            Path("src/hardware/catalog.json"),
         ]
     ):
         value.update(
@@ -149,7 +153,7 @@ def build(out, readelf):
                 )
             )
             for pkg in meta["packages"]:
-                if pkg["source"]:
+                if pkg["source"] or pkg["name"] in probes.CHECKSUMS:
                     print(
                         target,
                         pkg["name"],

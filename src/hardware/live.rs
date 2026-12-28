@@ -1,6 +1,10 @@
-use super::grants::{Grants, Operation};
-use super::{binding, transport::Selection, uart::Port};
-use crate::debug::arm::{self, Command};
+mod debug;
+mod program;
+use super::{
+    binding::{self, Selection},
+    grants::Grants,
+    uart::Port,
+};
 use crate::{
     Result, hex,
     registry::{Lease, Registry},
@@ -8,11 +12,13 @@ use crate::{
     service::error,
     wire,
 };
-use nusb::MaybeFuture;
+pub(crate) use program::ApprovedUpload;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+#[cfg(target_os = "linux")]
+use std::fs;
 use std::sync::Arc;
-use std::{collections::BTreeMap, fs, io};
+use std::{collections::BTreeMap, io};
 use tokio::{io::unix::AsyncFd, net::TcpStream};
 use uuid::Uuid;
 
@@ -41,12 +47,26 @@ fn automatic_board_accepts_high_indices_but_requires_one_node() {
 }
 
 fn scan() -> Result<BTreeMap<String, Endpoint>> {
-    let devices: Vec<_> = nusb::list_devices().wait()?.collect();
+    let devices = binding::board_devices()?;
+    #[cfg(target_os = "linux")]
+    let nodes: Vec<_> = fs::read_dir("/sys/class/tty")?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            if !name.as_encoded_bytes().starts_with(b"ttyACM") {
+                return None;
+            }
+            Some((
+                entry.path().join("device").canonicalize().ok()?,
+                name.into_string().ok()?,
+            ))
+        })
+        .collect();
     let mut found = BTreeMap::new();
     for dev in &devices {
         let (esp, cdc, name) = match (dev.vendor_id(), dev.product_id()) {
-            (0x1a86, 0x7021) => (false, 1, "FoBE CMSIS-DAP CDC"),
-            (0x303a, 0x1001) => (true, 0, "ESP USB Serial/JTAG CDC"),
+            binding::DAP => (false, 1, "FoBE CMSIS-DAP CDC"),
+            binding::ESP => (true, 0, "ESP USB Serial/JTAG CDC"),
             _ => continue,
         };
         let Some(serial) = dev.serial_number() else {
@@ -94,17 +114,11 @@ fn scan() -> Result<BTreeMap<String, Endpoint>> {
             {
                 continue;
             }
-            let Some(tty) = acm_index(fs::read_dir("/sys/class/tty")?.flatten().filter_map(
-                |entry| {
-                    let name = entry.file_name();
-                    if !name.as_encoded_bytes().starts_with(b"ttyACM")
-                        || entry.path().join("device").canonicalize().ok()? != intf
-                    {
-                        return None;
-                    }
-                    name.into_string().ok()
-                },
-            )) else {
+            let Some(tty) = acm_index(
+                nodes
+                    .iter()
+                    .filter_map(|(path, name)| (path == &intf).then_some(name)),
+            ) else {
                 continue;
             };
             let interface = match fs::read_to_string(intf.join("interface")) {
@@ -123,7 +137,7 @@ fn scan() -> Result<BTreeMap<String, Endpoint>> {
         };
         #[cfg(target_os = "macos")]
         let (selection, path, interface) = {
-            let Some(mapping) = super::apple::mapping(dev)? else {
+            let Some(mapping) = super::macos::mapping(dev)? else {
                 continue;
             };
             (
@@ -139,7 +153,7 @@ fn scan() -> Result<BTreeMap<String, Endpoint>> {
             )
         };
         let identity = format!("{}:{serial}:{interface}", dev.vendor_id());
-        let id = format!("serial-{}", &hex(&Sha256::digest(&identity))[..20]);
+        let id = crate::registry::serial_id(&identity);
         let mut record = json!({"id":id,"kind":"serial","identity":identity,"strong_identity":true,
             "name":name,"path":path,"alias":"","alias_ambiguous":false,
             "state":"online","discovery_state":"fresh","capabilities":["serial"]});
@@ -226,14 +240,62 @@ fn serial_scan() -> Result<BTreeMap<String, SerialEndpoint>> {
     usb::extend(ports)
 }
 
+#[tokio::test]
+async fn stalled_discovery_returns_an_error_instead_of_stale_inventory() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let (mut server, _) = listener.accept().await.unwrap();
+    let _busy = SCAN.lock().await;
+    let registry = Registry::new(None);
+    let draining = std::sync::atomic::AtomicBool::new(false);
+    let list = handle(
+        &mut server,
+        json!({"op":"list"}),
+        Uuid::new_v4(),
+        &registry,
+        &draining,
+        None,
+        Value::Null,
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(4), list)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        wire::receive(&mut client, 1).await.unwrap(),
+        error("discovery_failed")
+    );
+}
+
 // Serialize scan and reconciliation so an older scan cannot roll back a
 // newer observation. Never hold the registry lock while probing OS metadata.
-fn refresh(registry: &Registry) -> Result<BTreeMap<String, SerialEndpoint>> {
-    static SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = SCAN.lock().map_err(|_| "discovery interrupted")?;
+static SCAN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn refresh(
+    registry: &Registry,
+    _scan: tokio::sync::MutexGuard<'_, ()>,
+) -> Result<BTreeMap<String, SerialEndpoint>> {
     let endpoints = serial_scan()?;
     registry.reconcile(endpoints.keys().map(String::as_str).collect());
     Ok(endpoints)
+}
+
+// Match the Dashboard discovery budget. Queue outside the blocking pool and
+// keep the lock in the worker if the caller times out during an OS scan.
+async fn request_refresh(registry: &Registry) -> Option<BTreeMap<String, SerialEndpoint>> {
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        let scan = SCAN.lock().await;
+        let target = registry.clone();
+        tokio::task::spawn_blocking(move || refresh(&target, scan).ok())
+            .await
+            .ok()
+            .flatten()
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 pub fn discover() -> Result<Value> {
@@ -338,10 +400,7 @@ pub async fn handle(
     if !list && !debug && request["op"] != "serial" {
         return link.write(&error("unsupported")).await;
     }
-    let target = registry.clone();
-    let Ok(Ok(endpoints)) =
-        tokio::task::spawn_blocking(move || refresh(&target).map_err(|_| ())).await
-    else {
+    let Some(endpoints) = request_refresh(registry).await else {
         return link.write(&error("discovery_failed")).await;
     };
     let draining = draining.load(std::sync::atomic::Ordering::Acquire);
@@ -356,7 +415,7 @@ pub async fn handle(
     }
     if debug {
         let Some(grants) = grants else { unreachable!() };
-        let reply = debug_once(&mut link, request, instance, registry, grants, endpoints).await;
+        let reply = debug::run(&mut link, request, instance, registry, grants, endpoints).await;
         return link.write(&reply).await;
     }
     serial_session(stream, request, instance, registry, grants, endpoints).await
@@ -370,16 +429,42 @@ pub(crate) async fn console(
     grants: Option<Arc<Grants>>,
     draining: &std::sync::atomic::AtomicBool,
 ) -> io::Result<()> {
-    let target = registry.clone();
-    let Ok(Ok(endpoints)) =
-        tokio::task::spawn_blocking(move || refresh(&target).map_err(|_| ())).await
-    else {
+    let Some(endpoints) = request_refresh(registry).await else {
         return wire::send(stream, &error("discovery_failed")).await;
     };
     if draining.load(std::sync::atomic::Ordering::Acquire) {
         return wire::send(stream, &error("busy")).await;
     }
     serial_session(stream, request, instance, registry, grants, endpoints).await
+}
+
+async fn close_serial(
+    lease: Lease,
+    close: impl FnOnce(bool) -> io::Result<()> + Send + 'static,
+) -> io::Result<()> {
+    // Even O_NONBLOCK TTYs can wait for the driver to drain on final close.
+    // Hold the lease until the worker has restored and dropped the port.
+    tokio::task::spawn_blocking(move || close(lease.withdraw_cdc())).await?
+}
+
+#[tokio::test]
+async fn slow_tty_close_keeps_lease_without_blocking_other_clients() {
+    let registry = Registry::new(Some(&["board".into()]));
+    let lease = registry.acquire("board", "first", "serial").unwrap();
+    let (started, ready) = tokio::sync::oneshot::channel();
+    let (finish, wait) = std::sync::mpsc::channel();
+    let closing = tokio::spawn(close_serial(lease, move |restore| {
+        assert!(restore);
+        started.send(()).unwrap();
+        wait.recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        Ok(())
+    }));
+    ready.await.unwrap();
+    assert!(registry.acquire("board", "next", "serial").is_err());
+    finish.send(()).unwrap();
+    closing.await.unwrap().unwrap();
+    assert!(registry.acquire("board", "next", "serial").is_ok());
 }
 
 async fn serial_session(
@@ -496,574 +581,104 @@ async fn serial_session(
             return wire::send(stream, &error("open_failed")).await;
         }
     };
-    let setup = {
-        let mut port = session.port.lock().unwrap();
-        if has_lines
-            && (session.binding.verify(&port.file).is_err()
-                || port.set_lines(&settings).is_err()
-                || session.binding.verify(&port.file).is_err())
-        {
-            None
-        } else {
-            Some((port.file.try_clone()?, port.report(line)))
-        }
-    };
-    let Some((fd, report)) = setup else {
-        return wire::send(stream, &error("line_control_failed")).await;
-    };
-    let port = unsafe { AsyncFd::register(fd) }.map_err(io::Error::from)?;
-    if share {
-        let binding = session.binding.clone();
-        let keep = session.port.clone();
-        session.lease.share_cdc(Arc::new(move || {
-            binding.verify(&keep.lock().unwrap().file).is_ok()
-        }));
-    }
-    wire::send(
-        stream,
-        &json!({"v":1,"event":"ready","interface":id,"controller":controller}),
-    )
-    .await?;
-    wire::send(
-        stream,
-        &json!({"v":1,"event":"state","state":"connected","settings":report}),
-    )
-    .await?;
-    let monitoring = monitor.is_some();
-    let result = serial::forward(
-        stream,
-        &port,
-        &session.lease,
-        monitor.as_mut(),
-        || {
-            session.binding.validate().is_ok()
-                && (monitoring
-                    || session.lease.has_probe()
-                    || !grants
-                        .as_ref()
-                        .zip(key.as_ref())
-                        .is_some_and(|(gs, (esp, digest))| gs.board_pending(*esp, digest)))
-        },
-        native,
-        |settings| {
-            if !serial::valid(settings) {
-                return Err("invalid");
-            }
-            let controls = serial::control::has_lines(settings);
-            if controls && !pinned {
-                return Err("identity_required");
-            }
-            let frame = serial::control::framing(settings);
-            let next = line.patch(&frame, profile)?;
-            if controls && (line.rtscts || next.rtscts) {
-                return Err("unsupported");
-            }
+    let result = async {
+        let setup = {
             let mut port = session.port.lock().unwrap();
-            session.binding.verify(&port.file).map_err(|_| "identity")?;
-            if line != next {
-                port.configure(next).map_err(|_| "configure_failed")?;
-                line = next;
+            if has_lines
+                && (session.binding.verify(&port.file).is_err()
+                    || port.set_lines(&settings).is_err()
+                    || session.binding.verify(&port.file).is_err())
+            {
+                None
+            } else {
+                Some((port.file.try_clone()?, port.report(line)))
             }
-            if controls {
-                port.set_lines(settings)
-                    .map_err(|_| "line_control_failed")?;
-            }
-            session.binding.verify(&port.file).map_err(|_| "identity")?;
-            Ok(port.report(line))
-        },
-    )
-    .await;
-    drop(port);
-    if session.lease.withdraw_cdc() {
-        let mut port = session.port.lock().unwrap();
-        port.restore()
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        if session.binding.verify(&port.file).is_err() {
-            return Err(io::Error::other("terminal generation lost"));
+        };
+        let Some((fd, report)) = setup else {
+            return wire::send(stream, &error("line_control_failed")).await;
+        };
+        let port = unsafe { AsyncFd::register(fd) }.map_err(io::Error::from)?;
+        if share {
+            let binding = session.binding.clone();
+            let keep = session.port.clone();
+            session.lease.share_cdc(Arc::new(move || {
+                binding.verify(&keep.lock().unwrap().file).is_ok()
+            }));
         }
+        wire::send(
+            stream,
+            &json!({"v":1,"event":"ready","interface":id,"controller":controller}),
+        )
+        .await?;
+        wire::send(
+            stream,
+            &json!({"v":1,"event":"state","state":"connected","settings":report}),
+        )
+        .await?;
+        let monitoring = monitor.is_some();
+        serial::forward(
+            stream,
+            &port,
+            &session.lease,
+            monitor.as_mut(),
+            || {
+                session.binding.validate().is_ok()
+                    && (monitoring
+                        || session.lease.has_probe()
+                        || !grants
+                            .as_ref()
+                            .zip(key.as_ref())
+                            .is_some_and(|(gs, (esp, digest))| gs.board_pending(*esp, digest)))
+            },
+            native,
+            |settings| {
+                if !serial::valid(settings) {
+                    return Err("invalid");
+                }
+                let controls = serial::control::has_lines(settings);
+                if controls && !pinned {
+                    return Err("identity_required");
+                }
+                let frame = serial::control::framing(settings);
+                let next = line.patch(&frame, profile)?;
+                if controls && (line.rtscts || next.rtscts) {
+                    return Err("unsupported");
+                }
+                let mut port = session.port.lock().unwrap();
+                session.binding.verify(&port.file).map_err(|_| "identity")?;
+                if line != next {
+                    port.configure(next).map_err(|_| "configure_failed")?;
+                    line = next;
+                }
+                if controls {
+                    port.set_lines(settings)
+                        .map_err(|_| "line_control_failed")?;
+                }
+                session.binding.verify(&port.file).map_err(|_| "identity")?;
+                Ok(port.report(line))
+            },
+        )
+        .await
     }
-    drop(session);
+    .await;
+    close_serial(session.lease, move |restore| {
+        let _device = session._device;
+        if restore {
+            let mut port = session.port.lock().unwrap();
+            port.restore()
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            if session.binding.verify(&port.file).is_err() {
+                return Err(io::Error::other("terminal generation lost"));
+            }
+        }
+        drop(session.port);
+        Ok(())
+    })
+    .await?;
     if let Some(confirm) = monitor.and_then(|m| m.confirm) {
         let _ = confirm.send(());
     }
     result
-}
-
-async fn debug_once(
-    link: &mut wire::DebugLink<'_>,
-    req: Value,
-    instance: Uuid,
-    registry: &Registry,
-    grants: Arc<Grants>,
-    endpoints: BTreeMap<String, SerialEndpoint>,
-) -> Value {
-    if req["expected_instance_id"] != instance.to_string()
-        || req
-            .as_object()
-            .is_none_or(|obj| obj.len() != 9 + usize::from(obj.contains_key("core")))
-    {
-        return error("invalid");
-    }
-    for (board, item) in endpoints {
-        let Some(endpoint) = item.into_board() else {
-            continue;
-        };
-        let Some(grant) = grants.get(&board) else {
-            continue;
-        };
-        let Some(probe) = grant.descriptor(&board, endpoint.esp, &endpoint.selection.serial_sha256)
-        else {
-            continue;
-        };
-        if req["interface"] != probe["id"] {
-            continue;
-        }
-        if req["expected_identity"] != probe["identity"]
-            || req.get("core") != probe.get("core")
-            || req["target"] != probe["target"]
-            || req["grant"] != probe["grant"]
-            || req["action"] != probe["capabilities"][0]
-        {
-            return error("identity");
-        }
-        let lease = match registry.acquire(
-            &board,
-            req["controller"].as_str().unwrap_or_default(),
-            if grant.action.independent_jtag() {
-                "jtag"
-            } else {
-                "debug_once"
-            },
-        ) {
-            Ok(l) => l,
-            Err(code) => return error(code),
-        };
-        let deadline = if matches!(grant.action, Operation::RiscvDebug { .. }) {
-            120
-        } else {
-            12
-        };
-        let grant = grant.clone();
-        let (send, mut stops) = tokio::sync::mpsc::channel(1);
-        let worker = tokio::task::spawn_blocking(move || {
-            execute_once(lease, req, instance, grants, grant, endpoint, send)
-        });
-        while let Some((mut snapshot, answer)) = stops.recv().await {
-            let decision = async {
-                if let Some(Value::Array(chunks))=snapshot.as_object_mut().unwrap().remove("chunks"){
-                    for (i,bytes) in chunks.into_iter().enumerate(){
-                        let packet=json!({"v":1,"event":"ram_data","grant":snapshot["grant"],"instance_id":instance,
-                        "stop":snapshot["stop"],"core":0,"request":snapshot["data"]["request"],"offset":i*4096,"bytes":bytes});
-                        link.write(&packet).await?;
-                    }
-                }
-                link.write(&snapshot).await?;
-                link.read(deadline).await
-            }
-            .await;
-            match decision {
-                Ok(step) => {
-                    let _ = answer.send(step);
-                }
-                Err(_) => {
-                    drop(answer);
-                    break;
-                }
-            }
-        }
-        return worker.await.unwrap_or_else(|_| error("outcome_unknown"));
-    }
-    error("not_found")
-}
-
-type Stop = (Value, std::sync::mpsc::SyncSender<Value>);
-
-fn prompt(
-    send: &tokio::sync::mpsc::Sender<Stop>,
-    mut frame: Value,
-    grant: Uuid,
-    instance: Uuid,
-) -> Option<Command> {
-    stamp(&mut frame, grant, instance);
-    let cmd = ask(send, &frame, 15)?;
-    if frame["target"] == "nrf54l15" {
-        arm::decision(&frame, &cmd)
-    } else {
-        crate::debug::control::decision(&frame, &cmd)
-            .map(|step| if step { Command::Step } else { Command::Detach })
-    }
-}
-fn stamp(frame: &mut Value, grant: Uuid, instance: Uuid) {
-    frame["v"] = json!(1);
-    frame["grant"] = json!(grant);
-    frame["instance_id"] = json!(instance);
-    frame["nonce"] = json!(Uuid::new_v4());
-}
-fn ask(send: &tokio::sync::mpsc::Sender<Stop>, frame: &Value, seconds: u64) -> Option<Value> {
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    send.try_send((frame.clone(), tx)).ok()?;
-    rx.recv_timeout(std::time::Duration::from_secs(seconds))
-        .ok()
-}
-fn execute_once(
-    lease: Lease,
-    req: Value,
-    instance: Uuid,
-    grants: Arc<Grants>,
-    grant: super::grants::Grant,
-    endpoint: Endpoint,
-    send: tokio::sync::mpsc::Sender<Stop>,
-) -> Value {
-    if !lease.valid_cdc() {
-        return error("identity");
-    }
-    let Ok(receipt) = grants.reserve(&grant) else {
-        return error("reconcile_required");
-    };
-    let result = binding::session(&endpoint.selection, endpoint.esp, |binding, _, intf| {
-        if !lease.valid_cdc() {
-            return Err("CDC generation lost".into());
-        }
-        let mut stop = 0;
-        let mut abandoned = false;
-        let mut exchange = |snapshot: &Value| -> Result<bool> {
-            stop += 1;
-            let mut frame = snapshot.clone();
-            if matches!(grant.action, Operation::C3Session {}) {
-                frame["target"] = json!("esp32c3");
-            }
-            frame["event"] = json!("stopped");
-            frame["stop"] = json!(stop);
-            let command = prompt(&send, frame, grant.grant, instance);
-            abandoned |= command.is_none();
-            Ok(command == Some(Command::Step))
-        };
-        match grant.action {
-            Operation::RiscvDebug { access } => {
-                super::c6::debug::interactive(intf, access, &mut |state| {
-                    let mut frame = state.clone();
-                    stamp(&mut frame, grant.grant, instance);
-                    let reply = ask(&send, &frame, if access.halt_only { 3 } else { 125 })?;
-                    crate::riscv::decision(&frame, &reply)
-                })
-            }
-            Operation::RiscvSession { policy } => {
-                let mut record = super::c6::debug::application(intf, policy, &mut exchange)?;
-                record["abandoned"] = json!(abandoned);
-                Ok(record)
-            }
-            Operation::C3Step {} => super::c6::debug::c3_step(binding, intf, None),
-            Operation::C3Session {} => {
-                let mut record = super::c6::debug::c3_step(binding, intf, Some(&mut exchange))?;
-                record["abandoned"] = json!(abandoned);
-                Ok(record)
-            }
-            Operation::S3DualSnapshot {} => super::s3::dual_snapshot(intf),
-            Operation::S3Dual { steps } => super::s3::dual(binding, intf, steps, |mut frame| {
-                stamp(&mut frame, grant.grant, instance);
-                let reply = ask(&send, &frame, 15)?;
-                super::s3::decision(&frame, &reply)
-            }),
-            Operation::S3Session { core, steps } => super::s3::run(
-                binding,
-                intf,
-                core,
-                steps,
-                Some(
-                    &mut |frame| match prompt(&send, frame, grant.grant, instance) {
-                        Some(Command::Step) => Some(true),
-                        Some(Command::Detach) => Some(false),
-                        _ => None,
-                    },
-                ),
-            ),
-            Operation::S3Snapshot { core } | Operation::S3Step { core } => super::s3::run(
-                binding,
-                intf,
-                core,
-                u8::from(matches!(grant.action, Operation::S3Step { .. })),
-                None,
-            ),
-            Operation::EspJtagInspect { target } => super::c6::debug::inspect(intf, target.name()),
-            Operation::EspRomReset { address, size, .. } => {
-                let expected = grant.action.wake_target();
-                super::c6::rom::session(binding, expected.is_some(), |port| {
-                    super::c6::rom::inspect(port, expected, address, size)
-                })
-            }
-            Operation::R2Digest { size } => {
-                super::linux::with_probe(intf, false, |bus| super::swd::target::digest(bus, size))
-            }
-            Operation::R2Reset {} => {
-                super::linux::with_probe(intf, false, |bus| super::swd::target::reset(bus))
-            }
-            Operation::R2Program { .. }
-            | Operation::EspRanges { .. }
-            | Operation::EspProgram { .. }
-            | Operation::C6Program { .. }
-            | Operation::C6Program35Sectors { .. } => Err("invalid debug action".into()),
-            Operation::R2Session { .. } | Operation::R2SessionReset { .. } => {
-                let policy = grant.action.session_policy().ok_or("invalid grant")?;
-                super::linux::with_probe(intf, false, |bus| {
-                    super::swd::target::session(bus, policy, |state| {
-                        let mut frame = state.clone();
-                        frame["target"] = json!("nrf54l15");
-                        prompt(&send, frame, grant.grant, instance)
-                    })
-                })
-            }
-            Operation::R2Inspect {} => super::linux::inspect_r2(intf, endpoint.selection.clone()),
-            Operation::C6Session { count, watch } | Operation::C6Step { count, watch } => {
-                let policy = super::session::Policy {
-                    count,
-                    watch,
-                    samples: 1,
-                    step: true,
-                    compare_reads: false,
-                };
-                let record = match grant.action {
-                    Operation::C6Session { .. } => super::c6::debug::session(
-                        intf,
-                        "step",
-                        |state| policy.check(state),
-                        Some(&mut exchange),
-                    )?,
-                    _ => super::c6::debug::checked(intf, "step", |state| policy.check(state))?,
-                };
-                if record["step"]["detached"] != true {
-                    policy.validate_reply("step", &record)?;
-                }
-                let independent =
-                    super::c6::debug::checked(intf, "observe", |state| policy.check(state))?;
-                Ok(json!({"operation":record,"exit":independent,"abandoned":abandoned}))
-            }
-        }
-    });
-    let data = match result {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("debug outcome unresolved: {e}");
-            return error("outcome_unknown");
-        }
-    };
-    let reply = json!({"v":1,"event":"debug_result","grant":grant.grant,"instance_id":instance,
-                "interface":req["interface"],"action":req["action"],"released":true,"data":data});
-    if receipt.finish(&reply).is_err() {
-        return error("outcome_unknown");
-    }
-    reply
-}
-
-pub(crate) struct Program {
-    board: String,
-    expected: String,
-    digest: String,
-    action: Operation,
-    images: Vec<Vec<u8>>,
-    receipt: super::session_receipt::Reservation,
-}
-
-pub(crate) struct ApprovedUpload<'a> {
-    grants: &'a Grants,
-    grant: &'a super::grants::Grant,
-    board: &'a str,
-    expected: &'a str,
-}
-
-impl<'a> ApprovedUpload<'a> {
-    pub fn validate(grants: &'a Grants, req: &'a Value) -> Result<Self> {
-        let board = req["interface"].as_str().ok_or("no interface")?;
-        let grant = grants.get(board).ok_or("no grant")?;
-        let image = grant.action.image().ok_or("programming forbidden")?;
-        let rewrite_matching = image.rewrite;
-        let previous = req.get("previous_md5");
-        let policies = grant.action.images();
-        let files = req["files"].as_array().ok_or("missing files")?;
-        if policies.len() > 1 && previous.is_some() {
-            return Err("range-specific preconditions required".into());
-        }
-        if previous
-            .is_some_and(|v| image.previous_md5.is_none() || v.as_str() != image.previous_md5)
-        {
-            return Err("wrong sector base".into());
-        }
-        if req["op"] != "upgrade"
-            || grant.grant.to_string() != req["task_id"]
-            || req.get("rewrite_matching") != rewrite_matching.then_some(&Value::Bool(true))
-            || req["target"] != image.target()
-            || req["purpose"] != image.purpose()
-            || files.len() != policies.len()
-            || files
-                .iter()
-                .zip(policies)
-                .any(|(file, policy)| *file != policy.file())
-            || req.as_object().is_none_or(|o| {
-                o.len() != 11 + usize::from(rewrite_matching) + usize::from(previous.is_some())
-            })
-        {
-            return Err("unapproved upload".into());
-        }
-        let expected = req["expected_identity"]
-            .as_str()
-            .ok_or("identity required")?;
-        if format!("serial-{}", &hex(&Sha256::digest(expected))[..20]) != board {
-            return Err("inconsistent identity".into());
-        }
-        Ok(Self {
-            grants,
-            grant,
-            board,
-            expected,
-        })
-    }
-
-    pub async fn read(
-        &self,
-        staged: Vec<fs::File>,
-        coordinated: bool,
-    ) -> std::result::Result<Vec<Vec<u8>>, &'static str> {
-        let grant = self.grant;
-        if !self.grants.available(grant) {
-            return Err("reconcile_required");
-        }
-        let selection = if coordinated {
-            Some((
-                self.board.to_owned(),
-                self.expected.to_owned(),
-                grant.serial_sha256.clone(),
-            ))
-        } else {
-            None
-        };
-        let action = grant.action.clone();
-        tokio::task::spawn_blocking(move || {
-            use std::io::{Read, Seek};
-            let policy = action.image().ok_or("unapproved")?;
-            let policies = action.images();
-            if staged.len() != policies.len() {
-                return Err("invalid");
-            }
-            let mut images = Vec::new();
-            for (mut file, policy) in staged.into_iter().zip(policies) {
-                let mut image = Vec::new();
-                file.rewind().map_err(|_| "io")?;
-                file.take(u64::from(policy.size) + 1)
-                    .read_to_end(&mut image)
-                    .map_err(|_| "io")?;
-                if image.len() != policy.size as usize
-                    || hex(&Sha256::digest(&image)) != policy.sha256
-                {
-                    return Err("invalid");
-                }
-                crate::image::validate(policy.target(), policy.address, &image)
-                    .map_err(|_| "invalid")?;
-                if !action.authentic(&image) {
-                    return Err("invalid");
-                }
-                images.push(image);
-            }
-            if let Some((board, identity, digest)) = selection {
-                let endpoint = scan()
-                    .map_err(|_| "discovery_failed")?
-                    .remove(&board)
-                    .ok_or("offline")?;
-                if endpoint.esp != policy.esp()
-                    || endpoint.selection.serial_sha256 != digest
-                    || endpoint.record["identity"] != identity
-                {
-                    return Err("identity");
-                }
-            }
-            Ok(images)
-        })
-        .await
-        .map_err(|_| "io")?
-    }
-
-    pub fn reserve(
-        self,
-        instance: Uuid,
-        fingerprint: &str,
-        images: Vec<Vec<u8>>,
-    ) -> Result<Program> {
-        let grant = self.grant;
-        Ok(Program {
-            board: self.board.to_owned(),
-            expected: self.expected.to_owned(),
-            digest: grant.serial_sha256.clone(),
-            action: grant.action.clone(),
-            images,
-            receipt: self.grants.reserve_program(grant, instance, fingerprint)?,
-        })
-    }
-}
-
-impl Program {
-    pub fn run(self, instance: Uuid, mut task: Value) -> Result<Value> {
-        let policy = self.action.image().ok_or("missing program policy")?;
-        let image = self.images.first().ok_or("missing image")?;
-        let endpoint = scan()?.remove(&self.board).ok_or("missing board")?;
-        if endpoint.esp != policy.esp()
-            || endpoint.selection.serial_sha256 != self.digest
-            || endpoint.record["identity"] != self.expected
-        {
-            return Err("board changed".into());
-        }
-        let changed = binding::session(&endpoint.selection, endpoint.esp, |binding, _, intf| {
-            if let Some(previous) = policy.previous {
-                let outcome = super::linux::with_probe(intf, false, |bus| {
-                    super::swd::target::program(bus, policy.address, image, previous)
-                })?;
-                outcome["changed"]
-                    .as_bool()
-                    .ok_or_else(|| "missing readback".into())
-            } else {
-                super::c6::rom::session(binding, self.action.wake_target().is_some(), |port| {
-                    if let Operation::EspRanges { ranges, .. } = &self.action {
-                        let mut progress = Vec::new();
-                        let changed = super::c6::rom::provision_ranges(
-                            policy.target(),
-                            port,
-                            ranges,
-                            &self.images,
-                            |index, state| {
-                                let item = json!({"index":index,"address":ranges[index].address,"state":state});
-                                self.receipt.progress(index, state, &item)?;
-                                progress.push(item);
-                                Ok(())
-                            },
-                        )?;
-                        task["ranges"] = json!(progress);
-                        return Ok(changed);
-                    }
-                    super::c6::rom::provision(
-                        policy.target(),
-                        port,
-                        image,
-                        policy.rewrite,
-                        policy.address,
-                        policy.previous_md5,
-                    )
-                })
-            }
-        })?;
-        task["state"] = json!("succeeded");
-        task["programmed"] = json!(changed);
-        task["verification"] = json!(if endpoint.esp {
-            "rom_md5"
-        } else {
-            "rram_readback"
-        });
-        task["message"] = json!(if changed {
-            "programmed and verified"
-        } else {
-            "already present and verified"
-        });
-        task["finished"] = json!(crate::jobs::now());
-        self.receipt
-            .finish(&json!({"v":1,"event":"task","instance_id":instance,"task":task}))?;
-        Ok(task)
-    }
 }
 
 pub(crate) fn snapshot(
@@ -1073,7 +688,7 @@ pub(crate) fn snapshot(
     grants: Option<Arc<Grants>>,
     tasks: Value,
 ) -> Result<Value> {
-    let endpoints = refresh(registry)?;
+    let endpoints = refresh(registry, SCAN.blocking_lock())?;
     Ok(inventory(
         endpoints, registry, instance, draining, grants, tasks, true,
     ))

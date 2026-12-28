@@ -16,14 +16,21 @@ path = "src/main.rs"
 
 [dependencies]
 base64 = "0.22"
+bincode = { version = "2", default-features = false, features = ["serde", "std"] }
+bitvec = "1"
 clap = { version = "4", features = ["derive"] }
 ed25519-dalek = { version = "2.2", default-features = false, features = ["pkcs8"] }
+espflash = { version = "=4.7.0", default-features = false }
 futures-core = "0.3"
 libc = "0.2"
 getrandom = "0.4"
 md-5 = "0.11"
+miniz_oxide = "0.9"
 nusb = "0.2"
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8"] }
+probe-rs = "=0.32.0"
+probe-rs-espressif = "=0.32.0"
+probe-rs-target = "=0.32.0"
 ratatui = { version = "=0.30.2", default-features = false, features = ["std", "layout-cache"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
@@ -36,8 +43,8 @@ unicode-width = "0.2"
 uuid = { version = "1", features = ["v4", "serde"] }
 vt100 = { version = "=0.18.1", default-features = false }
 
-[dev-dependencies]
-espflash = { version = "=4.7.0", default-features = false, features = ["serialport"] }
+[build-dependencies]
+bincode = { version = "2", default-features = false, features = ["serde", "std"] }
 probe-rs = "=0.32.0"
 probe-rs-espressif = "=0.32.0"
 
@@ -51,3 +58,8 @@ debug = 0
 
 [target.'cfg(target_os = "macos")'.dependencies]
 serialport = { version = "4.10.1", default-features = false, features = ["usbportinfo-interface", "usbportinfo-location"] }
+
+# Prepared from checksummed crates by packaging/probes.py.
+[patch.crates-io]
+probe-rs = { path = ".local/probes/probe-rs" }
+probe-rs-espressif = { path = ".local/probes/probe-rs-espressif" }

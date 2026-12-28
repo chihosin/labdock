@@ -16,7 +16,10 @@ def analyze(obs):
         and obs["system_reset"] is reset
         and obs["reset_seen"] is reset
         and obs["dpidr"] == 0x6BA02477
-        and (obs["targetid"] == 0x289 or (not reset and obs["targetid"] == 0x201C0289))
+        and (
+            obs["targetid"] == 0x289
+            or (not reset and obs["targetid"] in (0x001C0289, 0x201C0289))
+        )
         and obs["ap_idr"] == 0x84770001
         and obs["part"] == 0x54B15
         and obs["variant"] not in (0, 0xFFFFFFFF, 0x41414142)

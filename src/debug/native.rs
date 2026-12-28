@@ -1,5 +1,10 @@
 use super::Session;
-use crate::{Result, connect, request, service::error, wire};
+use crate::{
+    Result,
+    network::{connect, request},
+    service::error,
+    wire,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -195,7 +200,7 @@ pub async fn client(
                             || !v["after"]["pc"].is_u64()
                             || v["after"]["pc"] == v["before"]["pc"]))
             })
-            || (op == "dual-snapshot" && !crate::hardware::s3::valid_pair(&report["data"]))
+            || (op == "dual-snapshot" && !crate::debug::xtensa::valid_pair(&report["data"]))
             || (op == "inspect"
                 && matches!(target, "esp32c3" | "esp32s3")
                 && !valid_chain(target, &report["data"]))
@@ -230,26 +235,32 @@ pub async fn client(
             || (op == "digest"
                 && (target != "nrf54l15"
                     || report["data"]["running"] != true
-                    || report["data"]["address"] != 0x20000
+                    || report["data"]["address"]
+                        != device.get("address").cloned().unwrap_or(json!(0x20000))
+                    || device
+                        .get("size")
+                        .is_some_and(|n| report["data"]["size"] != *n)
+                    || !matches!(report["data"]["address"].as_u64(), Some(0 | 0x20000))
+                    || (report["data"]["address"] == 0 && device.get("size").is_none())
                     || report["data"]["power_released"] != true
                     || report["data"]["disconnected"] != true
-                    || !report["data"]["size"]
-                        .as_u64()
-                        .is_some_and(|n| (16..=0xd0000).contains(&n) && n.is_multiple_of(16))
+                    || !report["data"]["size"].as_u64().is_some_and(|n| {
+                        u32::try_from(n).is_ok_and(|size| {
+                            crate::image::rram_extent(report["data"]["address"] == 0, size)
+                        })
+                    })
                     || !report["data"]["sha256"].as_str().is_some_and(|h| {
                         h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())
                     })))
             || match (target, op.as_str()) {
                 ("nrf54l15", "inspect") => {
-                    crate::hardware::session::validate_r2(&report["data"], "r2-ficr", false)
-                        .is_err()
+                    crate::debug::arm::validate_r2(&report["data"], "r2-ficr", false).is_err()
                 }
                 ("nrf54l15", "reset") => {
-                    crate::hardware::session::validate_r2(&report["data"], "r2-reset", true)
-                        .is_err()
+                    crate::debug::arm::validate_r2(&report["data"], "r2-reset", true).is_err()
                 }
                 ("esp32c6", "step") => {
-                    crate::hardware::session::validate_c6(&report["data"], true).is_err()
+                    crate::debug::riscv::validate_c6(&report["data"], true).is_err()
                 }
                 _ => false,
             }

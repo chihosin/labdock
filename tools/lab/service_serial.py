@@ -23,7 +23,9 @@ def smp(seq):
 
 
 def check_reply(data, seq, token):
-    frame = base64.b64decode(data.split(b"\x06\t", 1)[1].splitlines()[0], validate=True)
+    lines = data.partition(b"\x06\t")[2].splitlines()
+    require(lines and lines[0], "missing SMP reply")
+    frame = base64.b64decode(lines[0], validate=True)
     require(
         len(frame) in (32, 33)
         and frame[:10]

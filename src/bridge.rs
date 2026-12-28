@@ -1,5 +1,9 @@
 mod rfc2217;
-use crate::{Result, connect, request, wire};
+use crate::{
+    Result,
+    network::{connect, request},
+    wire,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::{Args, ValueEnum};
 use serde_json::json;

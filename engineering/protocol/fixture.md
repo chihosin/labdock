@@ -89,7 +89,8 @@ between inventory samples at least one second apart.
 SIGUSR1 freezes admission and preserves list and job queries. SIGUSR2
 injects a serial gap and ends the affected streams. SIGINT and SIGTERM
 end connections and drain accepted synthetic jobs. There is no durable
-service history. Four concurrent pending long polls fit alongside
-sixteen stream permits. Read fixture_waiters in list to check polling.
+service history. Eight concurrent pending long polls fit alongside
+sixteen stream permits, leaving four connections for short queries.
+Read fixture_waiters in list to check polling.
 The service counter open_attempts counts synthetic claims. It cannot
 prove the absence of operating system device calls.

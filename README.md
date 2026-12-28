@@ -54,9 +54,12 @@ stay in place for reinstallation.
 
 ### Local build on Linux or macOS
 
-From a trusted source checkout, run the following commands as your own user.
+From a trusted checkout, use Git, Python 3 and Rust 1.100.1. Run the commands
+as your own user. The first command prepares the pinned probe-rs patches.
+Repeat it after updating the checkout. See [offline builds](packaging/README.md).
 
 ```sh
+python3 packaging/probes.py
 cargo build --release --locked
 sh install.sh
 labdock --version
@@ -343,6 +346,15 @@ python -m esp_idf_monitor --port "$URL" --baud 115200 --target esp32c3 -d
 
 ## Hardware coverage
 
+Prefer `labdock flash` for supported firmware. After accepting the upload,
+the device host programs and verifies the board even if the client disconnects.
+Track the task in Dashboard, the host TUI or LuCI and use `labdock job` to
+check the result. See the [programming workflow](.agents/skills/meshbus-labdock/SKILL.md#choose-one-authorized-operation).
+
+Use `bridge serial` for compatibility with external tools. A bridge exposes
+a serial session and creates no flash task. LabDock never switches to a
+bridge automatically after a failure.
+
 Check the [physical protocol](engineering/protocol/physical.md) for the
 grant format, supported targets, write limits and recovery rules. USB
 discovery alone never authorizes programming or debug.
@@ -363,6 +375,7 @@ receipt. Never replay an uncertain submission. See the
 Use Rust 1.100.1 with Cargo. Run the service in one terminal.
 
 ```sh
+python3 packaging/probes.py
 cargo build --locked
 target/debug/labdock serve --fixture-only --bind 127.0.0.1:0 --no-tui
 ```

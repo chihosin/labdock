@@ -60,13 +60,17 @@ tools live in `tools/lab/`. The table maps responsibilities to `src/`.
 | Owner | Inputs and responsibilities | Outputs and exclusions |
 | --- | --- | --- |
 | `main.rs`, `dashboard/`, `tui/` | Parse flags, profile precedence, output mode, shutdown signals | Requests and rendered views. No direct USB access |
-| `console/`, `bridge/`, `management/` | Endpoint, feature discovery, local listeners, PTY, GDB bridge, receipt files | One explicitly owned session or job reference. No automatic replay |
-| `wire.rs` | Length limits, codecs, deadlines, request validation, correlation | Typed requests and events. No state changes before validation |
-| `registry.rs`, `physical.rs`, `image/` | Identities, lease transitions, target policy, immutable programming inputs | Deterministic admission and transition results, independent of sockets |
-| `service/` | Listener, quotas, immutable inventory snapshot, reservations, worker supervision | An owner for every accepted operation. No blocking device I/O on the reactor |
-| `hardware/` | Linux and macOS discovery, USB pairing, UART settings, hotplug and identity checks | Observations and opened handles. No selector decisions |
-| `debug/` | Session, core selection, stop events, bounded snapshots, RSP adapter | Identical device policy for native and standard requests |
-| `jobs/` | Admission, temporary files, fingerprints, retained outcomes, verification and cleanup | Read-only recovery by task ID. No client-selected executable or server path |
+| `console/`, `bridge/`, `management/` | Serial sessions, local listeners, PTY, pairing and profiles | One explicitly owned session. No automatic replay |
+| `network.rs`, `wire.rs` | Tailscale and loopback listeners, outgoing connections, frame limits, codecs and deadlines | Validated requests and events |
+| `state.rs` | State directory resolution, lock ownership and atomic private file replacement | Storage primitives shared by the service, clients and installer |
+| `registry.rs`, `labels.rs` | Stable serial IDs, publication, aliases and leases | Unambiguous selectors and ownership transitions |
+| `service/` | Quotas, discovery notifications, local admin and worker supervision | An owner for every accepted operation. No blocking device I/O on the reactor |
+| `hardware/binding.rs`, `hardware/macos.rs`, `hardware/uart/` | USB identity checks, platform handles and serial settings | Verified handles for the requested attachment |
+| `hardware/live/` | Discover and open boards, dispatch debug and programming operations | Enforce grants and persist outcomes. Staged lab cases live under `hardware/lab/` |
+| `hardware/esp/` | USB CDC and ESP ROM programming | Serial transport, compression and per-segment verification |
+| `hardware/probe/` | Indexed probe-rs target data, CMSIS-DAP and ESP USB JTAG | Arm, RISC-V and Xtensa operations on a verified interface, including dual-core S3 and controlled RRAM writes |
+| `debug/` | Arm, RISC-V and Xtensa policies, stop validation, native and GDB clients | Shared decision checks independent of USB access |
+| `image/`, `jobs/` | Image checks, admission, staging, receipts, history and cleanup | Read-only recovery by task ID. No client-selected executable or server path |
 | `install.rs` | Resolve a GitHub release, verify its installer and manage the local Skill | Explicit local commands only. No background updater or remote administration |
 
 Use one small Tokio runtime for sockets, timers and readiness. Start with one
@@ -88,11 +92,36 @@ state has been reconciled.
 
 ### Dependency decisions
 
-The hardware adapters use OS serial and USB handles. The probe and ESP
-libraries listed as development dependencies in [Cargo.toml](../Cargo.toml)
-provide comparison data for offline tests. The [release process](../packaging/README.md)
-collects notices for the actual build graph. Changes to target data or
-algorithms need a provenance and license check before distribution.
+[The build script](../build.rs) registers the Espressif plugin on the build
+host and embeds the full probe-rs catalog as individually encoded families.
+The build verifies exact variant names and unique ESP detection across
+all families. A probe operation or B01 decodes one matching family at a time.
+The driver borrows its chip description and releases the family before USB transfers.
+Only exact targets named by an existing operation are eligible. Serial
+discovery and ESP ROM programming use the OS handles directly. The [release process](../packaging/README.md) collects
+notices for the actual build graph.
+
+Keep the verified USB interface for the entire operation. A new selector
+lookup can match a second physical device. The [two upstream patches](../patches/)
+let LabDock supply the already bound transport. `EspUsbJtag` owns the TAP
+and chain. `JtagDtm` decodes single and packed replies. `Xdm` issues Nexus
+and power operations. The upstream Xtensa encoder supplies the instructions.
+Single operations discard failed batches without entering a retry loop.
+LabDock owns USB endpoints, capture lengths, packet grouping and timeouts.
+
+The Arm adapter uses upstream `SwdPacket` and `TransferRequest` on the bound
+Bulk or HID exchange. It implements probe-rs `DapAccess` and `MemoryInterface`.
+Typed DP and AP operations are restricted to the default DP and AP0.
+Single words and four-word lines keep increment disabled. Banked reads
+restore SELECT on failure. The RRAM path sends four explicit TAR and
+DRW pairs in one request.
+
+A default probe-rs 0.32 session can clear external breakpoints, touch
+watchdogs or resume a held core on exit. Use explicit stop and release
+sequences under the board grant. The RRAM path writes changed lines only,
+checks the entire image and resets only after successful verification.
+Do not use automatic unlock or whole-chip erase. Review target data,
+algorithm provenance and side effects on dependency changes.
 
 ### Client interaction
 
@@ -421,8 +450,10 @@ one execution owner before sending acceptance. The service owns that task
 even if the reply is lost. After a pause, check identity and policy again.
 A failed handoff records failure without starting the writer.
 
-For probes, retain untouched bytes, default sector erase, and complete
-readback comparison. For ESP serial programming, validate explicit BIN address
+For the MCUboot slot, compare the image while the target runs. An exact
+match leaves the application running. A mismatch requires another check
+under halt before writing changed RRAM lines and reading back the entire
+authorized range. For ESP serial programming, validate explicit BIN address
 pairs and verify the result against the requested ranges. Require
 separate authority for erase. Preserve image authentication. A target reset
 after verified programming and application boot are distinct results.

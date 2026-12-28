@@ -1,4 +1,4 @@
-use crate::{Result, request};
+use crate::{Result, network::request};
 use serde_json::{Value, json};
 use std::{fmt::Write, time::Duration};
 
@@ -83,7 +83,7 @@ async fn query(
     body: Value,
     peer: &watch::Sender<Option<std::net::IpAddr>>,
 ) -> Result<Value> {
-    let mut stream = crate::dial(addr).await?;
+    let mut stream = crate::network::dial(addr).await?;
     let ip = Some(stream.peer_addr()?.ip());
     peer.send_if_modified(|old| {
         let changed = *old != ip;

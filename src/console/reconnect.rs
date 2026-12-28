@@ -1,7 +1,7 @@
 //! A lost USB attachment ends the host lease. Only monitoring may resume,
 //! on a fresh session pinned to the original service and strong interface.
 use super::{connected, resolve};
-use crate::{Result, connect, serial::control::framing, wire};
+use crate::{Result, network::connect, serial::control::framing, wire};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::net::TcpStream;

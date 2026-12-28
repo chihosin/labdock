@@ -1,10 +1,7 @@
 //! Event-driven discovery complements on-demand lists and handles delayed TTY creation.
-use super::{Service, Uuid};
+use super::Service;
 use futures_core::Stream;
-use std::{
-    collections::BTreeMap, fs, future::poll_fn, io, os::unix::fs::MetadataExt, path::Path,
-    time::Duration,
-};
+use std::{collections::BTreeMap, future::poll_fn, time::Duration};
 use tokio::sync::mpsc;
 
 pub(super) fn observe(service: &Service) -> mpsc::Receiver<String> {
@@ -63,58 +60,4 @@ pub(super) fn observe(service: &Service) -> mpsc::Receiver<String> {
         }
     });
     rx
-}
-
-// Called only after locking the private staging root. Never follow links,
-// delete payloads, or infer a job outcome from missing scratch data.
-pub(super) fn cleanup(root: &Path) -> io::Result<()> {
-    fn owned(dir: &fs::DirEntry, prefix: &str) -> io::Result<bool> {
-        let name = dir.file_name();
-        let Some(id) = name.to_str().and_then(|n| n.strip_prefix(prefix)) else {
-            return Ok(false);
-        };
-        let meta = dir.metadata()?;
-        Ok(meta.is_dir()
-            && meta.uid() == unsafe { libc::geteuid() }
-            && meta.mode() & 0o077 == 0
-            && Uuid::parse_str(id).is_ok_and(|u| u.get_version_num() == 4 && u.to_string() == id))
-    }
-    fn empty(path: &Path) -> io::Result<()> {
-        if fs::read_dir(path)?.next().is_none() {
-            fs::remove_dir(path)?;
-        }
-        Ok(())
-    }
-    for stage in fs::read_dir(root)? {
-        let stage = stage?;
-        if !owned(&stage, "stage-")? {
-            continue;
-        }
-        for task in fs::read_dir(stage.path())? {
-            let task = task?;
-            if owned(&task, "")? {
-                empty(&task.path())?;
-            }
-        }
-        empty(&stage.path())?;
-    }
-    Ok(())
-}
-
-#[test]
-fn cleanup_preserves_payloads_and_symlinks() {
-    use std::os::unix::fs::{DirBuilderExt, symlink};
-    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
-    let stage = root.join(format!("stage-{}", Uuid::new_v4()));
-    let kept = stage.join(Uuid::new_v4().to_string());
-    let stale = stage.join(Uuid::new_v4().to_string());
-    let link = root.join(format!("stage-{}", Uuid::new_v4()));
-    for path in [&root, &stage, &kept, &stale] {
-        fs::DirBuilder::new().mode(0o700).create(path).unwrap();
-    }
-    fs::write(kept.join("0"), "data").unwrap();
-    symlink(&stage, &link).unwrap();
-    cleanup(&root).unwrap();
-    assert!(link.is_symlink() && kept.join("0").exists() && !stale.exists());
-    fs::remove_dir_all(root).unwrap();
 }

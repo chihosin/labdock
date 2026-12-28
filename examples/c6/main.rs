@@ -1,22 +1,40 @@
 #[cfg(any(target_os = "linux", test))]
+#[path = "../../src/image"]
+#[allow(dead_code)]
 mod image {
-    pub mod pinned {
-        include!("../../src/image/pinned.rs");
-    }
+    pub(crate) mod esp;
 }
 #[cfg(any(target_os = "linux", test))]
-#[path = "../../src/hardware/c6/step.rs"]
-mod step;
-#[cfg(any(target_os = "linux", test))]
-#[path = "../../src/hardware/c6/tap.rs"]
+#[path = "../../src/debug"]
 #[allow(dead_code)]
-mod tap;
+mod debug {
+    pub(crate) mod riscv;
+    pub(crate) mod xtensa;
+}
+#[cfg(any(target_os = "linux", test))]
+#[path = "../../src/hardware"]
+#[allow(dead_code)]
+mod hardware {
+    pub(crate) mod binding;
+    pub(crate) mod esp;
+    #[path = "probe"]
+    pub(crate) mod probe {
+        mod jtag;
+        pub(crate) mod riscv;
+        mod targets;
+    }
+    #[cfg(target_os = "macos")]
+    mod macos;
+    mod terminal;
+}
+#[cfg(target_os = "linux")]
+use hardware::{
+    binding,
+    esp::{cdc, rom},
+    probe::riscv,
+};
 #[cfg(any(target_os = "linux", test))]
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-#[cfg(any(target_os = "linux", test))]
-#[path = "../../src/hardware/c6/rom.rs"]
-#[allow(dead_code)]
-mod rom;
 #[cfg(any(target_os = "linux", test))]
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|v| format!("{v:02x}")).collect()
@@ -27,32 +45,6 @@ fn main() {
     std::process::exit(2)
 }
 
-#[cfg(all(target_os = "macos", test))]
-#[path = "../../src/hardware/apple.rs"]
-#[allow(dead_code)]
-mod apple;
-#[cfg(any(target_os = "linux", test))]
-#[cfg_attr(all(test, target_os = "macos"), allow(dead_code))]
-#[path = "../../src/hardware/binding.rs"]
-mod binding;
-#[cfg(any(target_os = "linux", test))]
-#[cfg_attr(all(test, target_os = "macos"), allow(dead_code))]
-#[path = "../../src/hardware/c6/cdc.rs"]
-mod cdc;
-#[cfg(any(target_os = "linux", test))]
-#[cfg_attr(all(test, target_os = "macos"), allow(dead_code))]
-#[path = "../../src/hardware/c6/debug.rs"]
-#[allow(dead_code)]
-mod debug;
-#[cfg(any(target_os = "linux", test))]
-#[cfg_attr(all(test, target_os = "macos"), allow(dead_code))]
-#[path = "../../src/hardware/terminal.rs"]
-mod terminal;
-#[cfg(any(target_os = "linux", test))]
-#[cfg_attr(all(test, target_os = "macos"), allow(dead_code))]
-#[allow(dead_code)]
-#[path = "../../src/hardware/transport.rs"]
-mod transport;
 #[cfg(target_os = "linux")]
 #[path = "cdc.rs"]
 mod trials;
@@ -83,7 +75,7 @@ fn main() -> Result<()> {
             fs::File::open("fixture.bin")?
                 .take(142689)
                 .read_to_end(&mut image)?;
-            rom::image_ok(&image)?;
+            rom::check_c6_fixture(&image)?;
         }
         "echo" => {
             fs::File::open("blocks")?
@@ -100,7 +92,7 @@ fn main() -> Result<()> {
     }
     binding::session(&sel, true, |binding, _, intf| {
         if matches!(mode.as_str(), "observe" | "step" | "compare") {
-            println!("{}", debug::checked(intf, &mode, |_| Ok(()))?);
+            println!("{}", riscv::c6_session(intf, &mode, |_| Ok(()), None)?);
             return Ok(());
         }
         cdc::run(binding, |port| match mode.as_str() {
@@ -176,11 +168,6 @@ fn stale_sequence_and_bad_crc_do_not_start_echo() {
     broken[90] ^= 1;
     assert!(checked_frames(&broken, 27483).is_err());
 }
-
-#[cfg(any(target_os = "linux", test))]
-#[path = "../../src/riscv.rs"]
-#[allow(dead_code)]
-mod riscv;
 
 #[cfg(any(target_os = "linux", test))]
 fn recover_boot(mut set: impl FnMut(i32, u64) -> Result<()>) -> Result<()> {

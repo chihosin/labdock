@@ -1,4 +1,4 @@
-use crate::Result;
+use crate::{Result, state::write_private};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -301,25 +301,4 @@ fn granted_probe_alias_keeps_physical_board_and_rejects_duplicate_ids() {
     let repeated = json!({"interfaces":[row,{"id":"probe-a"}]});
     assert!(select(&repeated, "bench").is_err());
     assert!(select(&repeated, "probe-a").is_err());
-}
-
-pub(crate) fn write_private(dir: &Path, file: &str, bytes: &[u8]) -> Result<()> {
-    use std::{io::Write, os::unix::fs::OpenOptionsExt};
-    let tmp = dir.join(format!(".{file}-{}", uuid::Uuid::new_v4()));
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    let result = (|| -> std::io::Result<()> {
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        fs::rename(&tmp, dir.join(file))?;
-        fs::File::open(dir)?.sync_all()
-    })();
-    if let Err(e) = result {
-        let _ = fs::remove_file(tmp);
-        return Err(e.into());
-    }
-    Ok(())
 }

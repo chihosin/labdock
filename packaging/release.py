@@ -27,13 +27,30 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# probe-rs 0.32 includes paths inside three precompiled TI flash algorithms.
+# Only the exact upstream machine code at the measured path offset qualifies.
+TI_ALGORITHMS = (
+    (5968, 7648, "d340db39774819faf81f7b054ecc43145565a2d300fd42f1189b5ca405220ae5"),
+    (6132, 7684, "4152ea98166434ae2ae1f5a67f8350648c37fc7431b1867e9daec07257527672"),
+    (7220, 8772, "b1c90decb1047b7b241b1b0abfef3f0050511fcffdd20c5857d041893f2c5488"),
+)
+
+
+def upstream_algorithm(data, pos):
+    for offset, size, expected in TI_ALGORITHMS:
+        start = pos - offset
+        if start >= 0 and hashlib.sha256(data[start:start + size]).hexdigest() == expected:
+            return True
+    return False
+
+
 def check_binary(path, system, arch):
     """Catch mixed-up runners and dynamically linked Linux binaries."""
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"missing binary {path}")
     data = path.read_bytes()
-    if any(
-        prefix in data for prefix in (b"/Users/", b"/home/", b"/private/var/folders/")
+    if b"/Users/" in data or b"/private/var/folders/" in data or any(
+        not upstream_algorithm(data, match.start()) for match in re.finditer(b"/home/", data)
     ):
         raise ValueError(f"private build path in {path.name}")
     if system == "macos":

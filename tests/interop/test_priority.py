@@ -534,17 +534,25 @@ class PhysicalProtocol(unittest.IsolatedAsyncioTestCase):
                     )
                     await close(w)
                 record = await peer.wait_job(task, expected_instance_id=instance)
-                self.assertEqual(record["state"], "interrupted")
+                self.assertEqual(record["state"], "failed")
+                self.assertIs(record["programmed"], False)
+                self.assertNotIn("verification", record)
                 self.assertEqual(record["files"], files)
                 pending = state / ("c6-" + "a" * 64 + ".pending")
                 receipt = state / (task + ".json")
-                marker = pending.read_bytes()
-                self.assertFalse(receipt.exists())
+                self.assertFalse(pending.exists())
+                self.assertEqual(json.loads(receipt.read_bytes())["task"], record)
                 proc.kill()
                 await proc.wait()
 
-                # A new owner must fence the unresolved task even after losing
-                # the in-memory job history. Only empty staging can be reclaimed.
+                # Simulate a crash after reservation but before a durable result.
+                # Even a fresh grant for this board must be fenced after restart.
+                receipt.unlink()
+                pending.hardlink_to(state / (task + ".request"))
+                marker = pending.read_bytes()
+                grants = json.loads(path.read_bytes())
+                grants[board]["grant"] = req["task_id"] = str(uuid.uuid4())
+                path.write_text(json.dumps(grants))
                 stage = Path(tmp) / "scratch" / f"stage-{instance}"
                 stage.mkdir(mode=0o700, exist_ok=True)
                 stale = stage / str(uuid.uuid4())

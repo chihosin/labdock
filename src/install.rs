@@ -1,4 +1,4 @@
-use crate::{Result, VERSION, hex, labels::write_private};
+use crate::{Result, VERSION, hex, state::write_private};
 use semver::Version;
 use serde::Deserialize;
 use serde_json::json;

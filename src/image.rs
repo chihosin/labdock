@@ -1,6 +1,5 @@
-pub(crate) mod c6;
+pub(crate) mod esp;
 pub(crate) mod mcuboot;
-pub(crate) mod pinned;
 use crate::Result;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -11,7 +10,7 @@ use std::{
     path::Path,
 };
 
-const R2_RANGE: std::ops::Range<u64> = 4096..0x180000;
+const NRF54L15_RANGE: std::ops::Range<u64> = 4096..0x180000;
 const ESP_RANGE: std::ops::Range<u64> = 0..0x400000;
 const MAX_SEGMENTS: usize = 4096;
 
@@ -174,7 +173,7 @@ fn parse(path: &Path, address: Option<u64>, range: std::ops::Range<u64>) -> Resu
         ..Default::default()
     };
     match (path.extension().and_then(|s| s.to_str()), address) {
-        (Some("elf"), None) if image.range == R2_RANGE => image.elf(file, size)?,
+        (Some("elf"), None) if image.range == NRF54L15_RANGE => image.elf(file, size)?,
         (Some("bin"), Some(start)) => image.add(start, size, file)?,
         (Some("hex" | "ihex"), None) => image.hex(file)?,
         _ => return Err("unsupported image".into()),
@@ -183,7 +182,7 @@ fn parse(path: &Path, address: Option<u64>, range: std::ops::Range<u64>) -> Resu
     Ok(image)
 }
 pub fn prepare(path: &Path, address: Option<u64>) -> Result<Value> {
-    let image = parse(path, address, R2_RANGE)?;
+    let image = parse(path, address, NRF54L15_RANGE)?;
     let segments: Vec<_> = image
         .segments
         .iter()
@@ -233,7 +232,7 @@ pub fn physical(target: &str, specs: &[String], base: Option<&str>) -> Result<Ph
             segments.push(part);
         } else {
             let range = match target {
-                "nrf54l15" => R2_RANGE,
+                "nrf54l15" => NRF54L15_RANGE,
                 "esp32c3" | "esp32s3" | "esp32c6" => ESP_RANGE,
                 _ => return Err("unsupported target".into()),
             };
@@ -275,7 +274,7 @@ pub fn physical(target: &str, specs: &[String], base: Option<&str>) -> Result<Ph
         check(end.next_multiple_of(4096) == start + bytes.len() as u64)?;
     }
     let address = u32::try_from(start)?;
-    if target == "nrf54l15" && address == 0x20000 {
+    if target == "nrf54l15" && matches!(address, 0 | 0x20000) {
         bytes.resize(bytes.len().next_multiple_of(16), 255);
     }
     validate(target, address, &bytes)?;
@@ -286,13 +285,30 @@ pub fn physical(target: &str, specs: &[String], base: Option<&str>) -> Result<Ph
     })
 }
 
+pub(crate) fn rram_extent(standalone: bool, size: u32) -> bool {
+    let range = if standalone {
+        256..=0x10000
+    } else {
+        16..=0xd0000
+    };
+    range.contains(&size) && size.is_multiple_of(16)
+}
+
+pub(crate) fn rram_write_extent(address: u32, size: u32) -> bool {
+    match address {
+        0 | 0x20000 => rram_extent(address == 0, size),
+        0xec000 => size == 16,
+        _ => false,
+    }
+}
+
 pub(crate) fn validate(target: &str, address: u32, bytes: &[u8]) -> Result<()> {
     check(!bytes.is_empty() && bytes.len() <= 0x400000)?;
     match target {
         "esp32c3" | "esp32s3" | "esp32c6" => {
             check(address.is_multiple_of(4096) && address <= 0x400000 - bytes.len() as u32)?;
             if address == 0 {
-                check(c6::boot(
+                check(esp::boot(
                     bytes,
                     match target {
                         "esp32c3" => 5,
@@ -303,10 +319,18 @@ pub(crate) fn validate(target: &str, address: u32, bytes: &[u8]) -> Result<()> {
             }
             check(
                 bytes.len().is_multiple_of(4096)
-                    || (target == "esp32c6"
-                        && address == 0
-                        && bytes.len() == pinned::SIZE
-                        && crate::hex(&Sha256::digest(bytes)) == pinned::SHA),
+                    || (target == "esp32c6" && address == 0 && esp::is_c6_fixture(bytes)),
+            )?;
+        }
+        "nrf54l15" if address == 0 => {
+            check(rram_extent(true, bytes.len() as u32))?;
+            let sp = u32::from_le_bytes(bytes[..4].try_into()?);
+            let pc = u32::from_le_bytes(bytes[4..8].try_into()?);
+            check(
+                (0x20000008..=0x20040000).contains(&sp)
+                    && sp.is_multiple_of(8)
+                    && pc & 1 == 1
+                    && (64..bytes.len() as u32).contains(&pc),
             )?;
         }
         "nrf54l15" if address == 0x20000 => {

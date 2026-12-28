@@ -11,6 +11,8 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
+import probes
+
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = (
     "aarch64-apple-darwin",
@@ -30,6 +32,10 @@ def project_files(worktree):
         flags.extend(["--others", "--exclude-standard"])
     names = capture("git", "ls-files", "-z", *flags).split("\0")
     paths = {Path(name) for name in names if name}
+    if worktree:
+        # --cached also lists the old path of an unstaged rename.
+        deleted = capture("git", "ls-files", "-z", "--deleted").split("\0")
+        paths.difference_update(Path(name) for name in deleted if name)
     for path in paths:
         if path.parts[0] in (".runs", ".local", "target", "dist") or path.parts[:2] == (
             "engineering",
@@ -41,6 +47,8 @@ def project_files(worktree):
     for name in (
         "Cargo.toml",
         "Cargo.lock",
+        "build.rs",
+        *probes.INPUTS,
         "src/main.rs",
         "LICENSE",
         "install.sh",
@@ -53,6 +61,7 @@ def project_files(worktree):
 
 
 def crates():
+    patched = {name: probes.prepare(name, check=True) for name in probes.CHECKSUMS}
     selected = set()
     packages = {}
     for target in TARGETS:
@@ -91,6 +100,16 @@ def crates():
     checksums = {(p["name"], p["version"]): p.get("checksum") for p in lock["package"]}
     for name, version in sorted(selected):
         package = packages[name, version]
+        if name in patched:
+            if (
+                version != probes.VERSION
+                or package["source"] is not None
+                or Path(package["manifest_path"]) != probes.DEST / name / "Cargo.toml"
+                or not package["license"]
+            ):
+                raise ValueError(f"unexpected probe source: {name} {version}")
+            yield patched[name], package["license"]
+            continue
         if (
             not package["license"]
             or package["source"]
@@ -106,12 +125,32 @@ def crates():
         yield archive, package["license"]
 
 
+# These published archives declare Apache-2.0 but omit the workspace license file.
+APACHE_ARCHIVES = {
+    "basic-udev-0.1.3",
+    "deku_derive-0.18.1",
+    "docsplay-macros-0.1.2",
+    "esp-metadata-generated-0.5.3",
+    "parse_int-0.9.0",
+    "probe-rs-0.32.0",
+    "probe-rs-espressif-0.32.0",
+    "probe-rs-target-0.32.0",
+}
+
+
+def workspace_notice(archive, license_id):
+    if archive.stem not in APACHE_ARCHIVES or "Apache-2.0" not in license_id.replace("/", " ").split():
+        raise ValueError(f"missing notices: {archive.name}")
+    return (ROOT / "packaging/LICENSE-APACHE").read_bytes()
+
+
 def distribute(output, tag, worktree=False):
     name = f"labdock-{tag[1:]}"
     notices = defaultdict(list)
     index = [
         "LabDock third-party notices",
         "The matching source archive contains the original .crate files under crates/.",
+        "LabDock modifies probe-rs and probe-rs-espressif. See patches/ and packaging/probes.py.",
         "This includes serialport under MPL-2.0 (https://mozilla.org/MPL/2.0/).",
         "See rust/COPYRIGHT-library.html for the Rust standard library and dependencies.",
         "Test-only dependencies are excluded. License choices below are as published.",
@@ -150,7 +189,9 @@ def distribute(output, tag, worktree=False):
                     )
                 ]
                 if not files:
-                    raise ValueError(f"missing notices: {archive.name}")
+                    notices[workspace_notice(archive, license_id)].append(
+                        f"{archive.stem} (Apache-2.0)"
+                    )
                 for member in files:
                     notices[crate.extractfile(member).read()].append(member.name)
         notices[(ROOT / "packaging/MUSL-COPYRIGHT").read_bytes()].append("musl 1.2.5")

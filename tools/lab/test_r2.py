@@ -1,9 +1,15 @@
 import unittest
 
 from r2_report import analyze
+from service_serial import check_reply
 
 
 class Target(unittest.TestCase):
+    def test_missing_smp_reply(self):
+        for data in (b"", b"boot log", b"\x06\t"):
+            with self.assertRaisesRegex(ValueError, "missing SMP reply"):
+                check_reply(data, 1, b"0123456789abcdef")
+
     def setUp(self):
         echo = dict(
             operation="r2-echo",
@@ -40,7 +46,9 @@ class Target(unittest.TestCase):
 
     def test_verify_exit_and_identity(self):
         self.assertFalse(analyze(self.obs)["hardware_qualified"])
+        self.assertFalse(analyze(dict(self.obs, targetid=0x001C0289))["hardware_qualified"])
         for change in [
+            dict(targetid=0x101C0289),
             dict(part=0),
             dict(variant=0x41414142),
             dict(ram_kib=128),
@@ -69,6 +77,7 @@ class Target(unittest.TestCase):
         )
         self.assertFalse(analyze(obs)["uart_boot_banner"])
         for change in [
+            dict(targetid=0x001C0289),
             dict(reset_seen=False),
             dict(exit=1 << 25),
             dict(termios_restored=False),

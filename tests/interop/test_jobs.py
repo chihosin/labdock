@@ -426,26 +426,42 @@ class Tasks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task["state"], "failed")
         self.assertEqual((await self.c.request("list"))["fixture_starts"], 0)
 
-    async def test_pending_waiter(self):
-        r, w = await self.c.connect()
-        self.addAsyncCleanup(close, w)
-        await send(w, op="flash", **self.fields)
-        self.assertEqual((await receive(r))["event"], "upload")
-        wait = asyncio.create_task(
-            self.c.request("job", task_id=self.uid, wait_ms=5000)
+    async def test_one_pending_waiter_per_active_upload(self):
+        uploads = {}
+        for i in range(1, 9):
+            uid = str(uuid.uuid4())
+            r, w = await self.c.connect()
+            self.addAsyncCleanup(close, w)
+            fields = self.fields | dict(
+                interface=f"serial-{i:02}", target="esp32c3", task_id=uid
+            )
+            await send(w, op="flash", **fields)
+            self.assertEqual((await receive(r))["event"], "upload")
+            uploads[uid] = w
+
+        waits = asyncio.gather(
+            *(self.c.request("job", task_id=uid, wait_ms=5000) for uid in uploads)
         )
         try:
-            async with asyncio.timeout(1):
-                while (await self.c.request("list"))["fixture_waiters"] != 1:
-                    await asyncio.sleep(0.001)
-            await send(w, op="chunk", index=0, data=encode(b"abc"))
-            await send(w, op="commit")
-            result = await asyncio.wait_for(wait, 2)
-            self.assertEqual(result["task"]["state"], "succeeded")
+            async with asyncio.timeout(2):
+                while (await self.c.request("list"))["fixture_waiters"] != len(uploads):
+                    if waits.done():
+                        await waits
+                        self.fail("job wait ended before commit")
+                    await asyncio.sleep(0.01)
+            with self.assertRaises(BridgeError) as denied:
+                await self.c.request("job", task_id=next(iter(uploads)), wait_ms=5000)
+            self.assertEqual(denied.exception.code, "busy")
+            for w in uploads.values():
+                await send(w, op="chunk", index=0, data=encode(b"abc"))
+                await send(w, op="commit")
+            for uid, result in zip(uploads, await asyncio.wait_for(waits, 3)):
+                self.assertEqual(result["task"]["id"], uid)
+                self.assertEqual(result["task"]["state"], "succeeded")
             self.assertEqual((await self.c.request("list"))["fixture_waiters"], 0)
         finally:
-            wait.cancel()
-            await asyncio.gather(wait, return_exceptions=True)
+            waits.cancel()
+            await asyncio.gather(waits, return_exceptions=True)
 
     async def test_eviction_retains_active(self):
         r, w = await self.c.connect()

@@ -88,9 +88,7 @@ impl Tabs {
         {
             return respond(tx, fail("session_changed"));
         }
-        if service.draining.load(Ordering::Acquire)
-            || !service.locks.iter().all(super::Directory::intact)
-        {
+        if service.draining.load(Ordering::Acquire) || !service.storage_intact() {
             return respond(tx, fail("busy"));
         }
         let Ok(permit) = service.streams.clone().try_acquire_owned() else {

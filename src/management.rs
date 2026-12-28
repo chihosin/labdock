@@ -1,7 +1,7 @@
 //! Per-client credentials. Transport privacy and server identity come from
 //! the selected Tailscale node (or the trusted local loopback).
 mod client;
-use crate::{Result, labels::write_private, wire};
+use crate::{Result, state::write_private, wire};
 pub use client::{Clients, Pair, authenticate, endpoint, forget, hosts, select};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};

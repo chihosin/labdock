@@ -417,6 +417,16 @@ class TaskClient(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(out)
         self.assertEqual(read_receipt(self.path)["state"], "prepared")
 
+    async def test_receipt_update_waits_for_another_local_writer(self):
+        task = self.task()
+        self.answers = [task]
+        with lock_file(self.path.parent / "receipts.lock") as lock:
+            asyncio.get_running_loop().call_later(0.2, lock.close)
+            code, out, err = await self.cli("job", self.uid)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), task)
+        self.assertEqual(read_receipt(self.path)["state"], task["state"])
+
     async def test_wait_does_not_lock_other_tasks_or_overwrite_competing_result(self):
         task = self.task()
         self.answers = [task]

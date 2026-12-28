@@ -361,6 +361,12 @@ Keep the original endpoint, task ID and receipts directory. Query only.
 labdock --endpoint "$ENDPOINT" --json job "$UUID" --receipts "$RECEIPTS" --wait
 ```
 
+If device selection or USB binding fails before the hardware operation
+starts, the task ends as `failed` with `programmed=false` and no verification.
+The host consumes the grant and releases the board only after saving the
+failure receipt. Once the operation has started, a lost result or a failed
+identity check on exit still requires reconciliation. Never replay the grant.
+
 A new submission for a consumed grant after restart returns
 `reconcile_required` before staging. An existing task on the original
 instance remains queryable. A physical success receipt records a boolean
@@ -641,8 +647,8 @@ the board identity and current application separately before starting.
 Use BIN with an explicit load address or an addressed Intel HEX or
 32-bit little-endian ARM ELF. ELF uses file-backed PT_LOAD bytes.
 An unsigned development ELF without the complete MCUboot container
-does not constitute a signed application. Only the primary slot at
-0x20000 is supported, up to 0xd0000 bytes. Final alignment uses FF
+does not constitute a signed application. For MCUboot, use the primary
+slot at 0x20000 only, up to 0xd0000 bytes. Final alignment uses FF
 through the next 16-byte boundary. The original bootloader, secondary
 slot, filesystems and configuration remain outside that range.
 
@@ -666,11 +672,33 @@ The service checks the payload digest and the signature with Ed25519
 or P-256 before hardware reservation. It compares the installed TLV
 type and key hash before enabling writes. Hash-only replacements require
 a hash-only installation. Do not infer board trust from a parser pass.
-Only changed RRAM lines are written. A changed application requires
+The service first compares the MCUboot application while the core runs.
+An exact match with stable controller and target state returns
+`programmed: false` without halting the core. If the bytes differ, the
+service halts the core and checks the installed image and preimage
+digest before enabling writes. Only changed RRAM lines are written.
+A changed application requires
 complete readback before one SYSRESETREQ. Uncertain application writes
 leave the target halted for recovery. The separate 16-byte padding
 experiment at 0xec000 is restricted to an extent outside the installed
 MCUboot payload and TLVs. It does not qualify a whole application.
+
+#### Standalone images on disposable nRF54L15 boards
+
+Replacing the bootloader destroys the existing boot path. Use this
+only with explicit operator approval, a trusted board-specific image
+linked at zero and a separate recovery method. This mode does not
+authenticate MCUboot signatures or provision UICR. The service refuses
+configured UICR.BOOTCONF and cannot perform a factory erase.
+
+Set `standalone: true` on the separate `r2_digest` grant. Verify that
+the returned address is zero and the size covers the complete padded
+image. Bind that digest as `previous_sha256` on `r2_program` with
+`replace_bootloader: true`, address zero, size and the new SHA-256.
+Omit the public key. Both flags default to false. The image must be
+256–65536 bytes after 16-byte alignment, with an aligned initial stack
+in RAM and a Thumb reset vector inside the image. Verify the booted
+application separately after readback and reset.
 
 ### C6
 
@@ -753,6 +781,16 @@ It rechecks the same instance and strong identity, then opens a new
 read-only client session when free. Once the grant is no longer
 advertised it drops that grant from future requests. Reconnection
 does not imply programming success. Check the task independently.
+
+### ESP ROM data transfer
+
+The host receives the original image bytes. For a changed, sector-aligned
+ESP range it uses zlib with the ROM compressed write commands when that
+saves at least one 1024-byte block. The last compressed packet carries
+its exact length. The host selects the encoding before the first erase
+command for that range. A failed command never triggers a second write
+with another encoding. The grant, old-content check and final ROM MD5
+all refer to the uncompressed bytes.
 
 ### ESP32-C3 and ESP32-S3
 

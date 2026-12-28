@@ -13,6 +13,7 @@ Python 3.11 or newer and a writable temporary directory. Run heavy checks
 one at a time. Start in the repository root.
 
 ```sh
+python3 packaging/probes.py
 cargo fmt --all -- --check
 cargo build --locked
 cargo test --workspace --locked -- --test-threads=1

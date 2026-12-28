@@ -9,33 +9,21 @@ mod install;
 mod jobs;
 mod labels;
 mod management;
-mod physical;
+mod network;
 mod registry;
-mod riscv;
 mod serial;
 mod service;
+mod state;
 mod tui;
 #[cfg(test)]
 mod vector_tests;
 mod wire;
 
 use clap::{Parser, Subcommand};
-use serde_json::{Value, json};
-use std::{io, path::PathBuf, time::Duration};
-use tokio::net::TcpStream;
+use serde_json::json;
+use std::path::PathBuf;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-
-fn state_root() -> Option<PathBuf> {
-    let absolute = |name| {
-        std::env::var_os(name)
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-    };
-    absolute("XDG_STATE_HOME")
-        .or_else(|| absolute("HOME").map(|h| h.join(".local/state")))
-        .map(|p| p.join("meshbus-labdock"))
-}
 
 fn physical_target(name: &str) -> &str {
     match name {
@@ -108,6 +96,7 @@ enum Command {
         once: bool,
     },
     Serial(console::Console),
+    /// Upload firmware for a verified native programming task on the device host.
     Flash(jobs::transfer::Flash),
     #[command(about = "Check an image offline and print the exact upload range and SHA-256")]
     Image {
@@ -141,6 +130,7 @@ enum Command {
         #[arg(long)]
         wait: bool,
     },
+    /// Connect an external tool to a serial port or debugger. For managed writes use flash.
     Bridge(bridge::Bridge),
     Debug {
         interface: Option<String>,
@@ -168,9 +158,9 @@ enum Command {
 #[derive(Subcommand)]
 enum Lab {
     #[command(about = "Measure a staged ESP32-C6 fixture over one SSH connection")]
-    C6(hardware::session::Client),
+    C6(hardware::lab::C6),
     #[command(about = "Inspect a staged R2 via SWD, optionally request one system reset")]
-    R2(hardware::session::R2),
+    R2(hardware::lab::R2),
     Run {
         #[arg(long)]
         case_file: PathBuf,
@@ -179,31 +169,6 @@ enum Lab {
         #[arg(long)]
         out: PathBuf,
     },
-}
-
-fn discover() -> Result<Value> {
-    hardware::live::discover()
-}
-
-async fn connect(addr: &str) -> io::Result<TcpStream> {
-    let mut socket = dial(addr).await?;
-    management::authenticate(&mut socket).await?;
-    Ok(socket)
-}
-async fn dial(addr: &str) -> io::Result<TcpStream> {
-    let socket = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(addr)).await??;
-    socket.set_nodelay(true)?;
-    Ok(socket)
-}
-
-async fn request(addr: &str, msg: Value) -> Result<Value> {
-    let mut stream = connect(addr).await?;
-    wire::send(&mut stream, &msg).await?;
-    let response = wire::receive(&mut stream, 30).await?;
-    if response["event"] == "error" {
-        return Err(response.to_string().into());
-    }
-    Ok(response)
 }
 
 async fn run(mut cli: Cli) -> Result<()> {
@@ -280,7 +245,7 @@ async fn run(mut cli: Cli) -> Result<()> {
             Ok(())
         }
         Command::Discover => {
-            println!("{}", discover()?);
+            println!("{}", hardware::live::discover()?);
             Ok(())
         }
         Command::Rpcd(adapter) => adapter.run(),
@@ -392,7 +357,7 @@ async fn run(mut cli: Cli) -> Result<()> {
             .await
         }
         Command::List => {
-            let response = request(
+            let response = network::request(
                 &cli.endpoint.ok_or("explicit --endpoint required")?,
                 json!({"op":"list","v":1}),
             )
@@ -426,7 +391,7 @@ async fn run(mut cli: Cli) -> Result<()> {
                     out,
                     case_sha256,
                 },
-        } => hardware::lab(&case_file, &out, case_sha256.as_deref()).await,
+        } => hardware::lab::run(&case_file, &out, case_sha256.as_deref()).await,
     }
 }
 

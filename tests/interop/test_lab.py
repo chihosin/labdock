@@ -33,6 +33,8 @@ class Lab(unittest.TestCase):
 
     def test_catalog(self):
         result = self.execute(dict(case="B01", fixture="catalog"))
+        golden = Path(__file__).resolve().parents[1] / "fixtures/catalog.json"
+        self.assertEqual(result["catalog"], json.loads(golden.read_text()))
         targets = result["catalog"]["targets"]
         self.assertEqual(
             [x["name"] for x in targets], ["nRF54L15", "esp32c3", "esp32c6", "esp32s3"]

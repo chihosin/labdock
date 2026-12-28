@@ -64,6 +64,7 @@ jobs:
           echo "LABDOCK_RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - name: Test and build
         run: |
+          python3 packaging/probes.py
           cargo test --locked --target "$TARGET" -- --test-threads=1
           export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/labdock"
           cargo build --release --locked --target "$TARGET"
@@ -99,6 +100,7 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           export RUSTUP_TOOLCHAIN="$RUST_VERSION"
+          python3 packaging/probes.py
           cargo fetch --locked
           python3 packaging/release.py --repo "$GITHUB_REPOSITORY" --tag "$TAG" --source binaries --output dist
           (cd dist && sha256sum -c SHA256SUMS)

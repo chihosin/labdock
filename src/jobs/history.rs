@@ -30,16 +30,12 @@ fn load(dir: &Path, id: Uuid) -> Result<Value> {
         || task["state"] != "succeeded"
         || !task["interface"]
             .as_str()
-            .is_some_and(crate::physical::serial_id)
+            .is_some_and(crate::registry::valid_serial_id)
     {
         return Err("unconfirmed physical task".into());
     }
-    let family = if task["options"]["target"] == "nrf54l15" {
-        "r2"
-    } else {
-        "c6"
-    };
-    let marker = dir.join(format!("{family}-{serial}.pending"));
+    let esp = task["options"]["target"] != "nrf54l15";
+    let marker = crate::hardware::pending_path(dir, esp, serial);
     if !matches!(marker.symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound) {
         return Err("reconcile the pending board".into());
     }

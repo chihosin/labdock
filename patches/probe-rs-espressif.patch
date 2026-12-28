@@ -1,0 +1,154 @@
+--- a/src/espusbjtag/mod.rs
++++ b/src/espusbjtag/mod.rs
+@@ -18,7 +18,45 @@
+     },
+ };
+
++pub use self::protocol::Command;
+ use self::protocol::ProtocolHandler;
++
++/// Transport for a previously claimed ESP JTAG interface.
++pub trait EspJtagIo: std::fmt::Debug + Send + 'static {
++    fn shift_bit(&mut self, tms: bool, tdi: bool, capture: bool) -> Result<(), DebugProbeError>;
++    fn read_captured_bits(&mut self) -> Result<BitVec, DebugProbeError>;
++    fn speed_khz(&self) -> u32 {
++        0
++    }
++    fn set_speed(&mut self, _: u32) -> Result<u32, DebugProbeError> {
++        Err(DebugProbeError::NotImplemented {
++            function_name: "set_speed",
++        })
++    }
++    fn set_reset(&mut self, _: bool) -> Result<(), DebugProbeError> {
++        Err(DebugProbeError::NotImplemented {
++            function_name: "set_reset",
++        })
++    }
++}
++
++impl EspJtagIo for ProtocolHandler {
++    fn shift_bit(&mut self, tms: bool, tdi: bool, capture: bool) -> Result<(), DebugProbeError> {
++        ProtocolHandler::shift_bit(self, tms, tdi, capture)
++    }
++    fn read_captured_bits(&mut self) -> Result<BitVec, DebugProbeError> {
++        ProtocolHandler::read_captured_bits(self)
++    }
++    fn speed_khz(&self) -> u32 {
++        self.base_speed_khz / self.div_min as u32
++    }
++    fn set_speed(&mut self, speed_khz: u32) -> Result<u32, DebugProbeError> {
++        Ok(speed_khz)
++    }
++    fn set_reset(&mut self, reset: bool) -> Result<(), DebugProbeError> {
++        ProtocolHandler::set_reset(self, reset)
++    }
++}
+
+ /// Probe factory for USB JTAG interfaces built into certain ESP32 chips.
+ #[derive(Debug)]
+@@ -34,26 +72,37 @@
+     fn open(&self, selector: &DebugProbeSelector) -> Result<Box<dyn DebugProbe>, DebugProbeError> {
+         let protocol = ProtocolHandler::new_from_selector(selector)?;
+
+-        Ok(Box::new(EspUsbJtag {
++        Ok(Box::new(EspUsbJtag::from_transport(protocol)))
++    }
++
++    fn list_probes(&self) -> Vec<ProbeListItem> {
++        protocol::list_espjtag_devices()
++    }
++}
++
++/// A USB JTAG interface built into certain ESP32 chips.
++#[derive(Debug)]
++pub struct EspUsbJtag<T = ProtocolHandler> {
++    protocol: T,
++
++    jtag_state: JtagDriverState,
++}
++
++impl<T: EspJtagIo> EspUsbJtag<T> {
++    /// Use a bound transport without opening a device or issuing any clocks.
++    pub fn from_transport(protocol: T) -> Self {
++        Self {
+             protocol,
+             jtag_state: JtagDriverState::default(),
+-        }))
+-    }
+-
+-    fn list_probes(&self) -> Vec<ProbeListItem> {
+-        protocol::list_espjtag_devices()
+-    }
+-}
+-
+-/// A USB JTAG interface built into certain ESP32 chips.
+-#[derive(Debug)]
+-pub struct EspUsbJtag {
+-    protocol: ProtocolHandler,
+-
+-    jtag_state: JtagDriverState,
+-}
+-
+-impl RawJtagIo for EspUsbJtag {
++        }
++    }
++
++    pub fn transport_mut(&mut self) -> &mut T {
++        &mut self.protocol
++    }
++}
++
++impl<T: EspJtagIo> RawJtagIo for EspUsbJtag<T> {
+     fn shift_bit(
+         &mut self,
+         tms: bool,
+@@ -78,9 +127,9 @@
+     }
+ }
+
+-impl AutoImplementJtagAccess for EspUsbJtag {}
+-
+-impl DebugProbe for EspUsbJtag {
++impl<T: EspJtagIo> AutoImplementJtagAccess for EspUsbJtag<T> {}
++
++impl<T: EspJtagIo> DebugProbe for EspUsbJtag<T> {
+     fn select_protocol(&mut self, protocol: WireProtocol) -> Result<(), DebugProbeError> {
+         if matches!(protocol, WireProtocol::Jtag) {
+             Ok(())
+@@ -98,14 +147,11 @@
+     }
+
+     fn speed_khz(&self) -> u32 {
+-        self.protocol.base_speed_khz / self.protocol.div_min as u32
++        self.protocol.speed_khz()
+     }
+
+     fn set_speed(&mut self, speed_khz: u32) -> Result<u32, DebugProbeError> {
+-        // TODO:
+-        // can only go lower, base speed is max of 40000khz
+-
+-        Ok(speed_khz)
++        self.protocol.set_speed(speed_khz)
+     }
+
+     fn attach(&mut self) -> Result<(), DebugProbeError> {
+--- a/src/espusbjtag/protocol.rs
++++ b/src/espusbjtag/protocol.rs
+@@ -52,7 +52,7 @@
+
+ impl ProbeError for EspError {}
+
+-pub(super) struct ProtocolHandler {
++pub struct ProtocolHandler {
+     // The USB device handle.
+     device_handle: nusb::Interface,
+
+@@ -533,7 +533,7 @@
+ }
+
+ #[derive(PartialEq, Debug, Clone, Copy)]
+-enum Command {
++pub enum Command {
+     Clock { cap: bool, tdi: bool, tms: bool },
+     Reset(bool),
+     Flush,

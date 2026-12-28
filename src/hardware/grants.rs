@@ -1,3 +1,4 @@
+use super::esp::rom::FlashRange;
 use super::session_receipt::{Action, Reservation, absent};
 use crate::debug::arm::Policy;
 use crate::{Result, hex};
@@ -24,10 +25,10 @@ pub(crate) struct Grant {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Operation {
     RiscvDebug {
-        access: crate::riscv::Access,
+        access: crate::debug::riscv::Access,
     },
     RiscvSession {
-        policy: crate::riscv::Policy,
+        policy: crate::debug::riscv::Policy,
     },
     C3Step {},
     C3Session {},
@@ -46,7 +47,7 @@ pub(crate) enum Operation {
         core: u8,
     },
     EspJtagInspect {
-        target: EspTarget,
+        target: C3OrS3,
     },
     EspRomReset {
         wake_target: Option<RomTarget>,
@@ -56,6 +57,8 @@ pub(crate) enum Operation {
     },
     R2Reset {},
     R2Digest {
+        #[serde(default)]
+        standalone: bool,
         size: u32,
     },
     R2Inspect {},
@@ -74,6 +77,8 @@ pub(crate) enum Operation {
         from_halt: bool,
     },
     R2Program {
+        #[serde(default)]
+        replace_bootloader: bool,
         address: u32,
         size: u32,
         sha256: String,
@@ -87,7 +92,7 @@ pub(crate) enum Operation {
         ranges: Vec<FlashRange>,
     },
     EspProgram {
-        target: EspTarget,
+        target: C3OrS3,
         #[serde(default)]
         c3_wake: bool,
         #[serde(default)]
@@ -121,11 +126,11 @@ pub(crate) enum Operation {
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum EspTarget {
+pub(crate) enum C3OrS3 {
     Esp32c3,
     Esp32s3,
 }
-impl EspTarget {
+impl C3OrS3 {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Esp32c3 => "esp32c3",
@@ -149,7 +154,6 @@ impl RomTarget {
         }
     }
 }
-use super::c6::rom::FlashRange;
 impl FlashRange {
     fn image(&self, target: &RomTarget) -> Image<'_> {
         Image {
@@ -157,7 +161,6 @@ impl FlashRange {
             address: self.address,
             size: self.size,
             sha256: &self.sha256,
-            previous: None,
             previous_md5: Some(&self.previous_md5),
             rewrite: false,
         }
@@ -168,13 +171,12 @@ pub struct Image<'a> {
     pub address: u32,
     pub size: u32,
     pub sha256: &'a str,
-    pub previous: Option<&'a str>,
     pub previous_md5: Option<&'a str>,
     pub rewrite: bool,
 }
 impl Image<'_> {
     pub fn esp(&self) -> bool {
-        self.previous.is_none()
+        self.target != "nrf54l15"
     }
     pub fn purpose(&self) -> &'static str {
         if matches!(self.target, "esp32s3" | "esp32c3") {
@@ -215,7 +217,7 @@ impl Operation {
             } => Some(target.name()),
             Self::C6Program { c6_wake: true, .. } => Some("esp32c6"),
             Self::EspProgram {
-                target: EspTarget::Esp32c3,
+                target: C3OrS3::Esp32c3,
                 c3_wake: true,
                 ..
             } => Some("esp32c3"),
@@ -258,9 +260,8 @@ impl Operation {
             Self::C6Program35Sectors { rewrite_matching } => Image {
                 target: "esp32c6",
                 address: 0,
-                size: super::c6::rom::SIZE as u32,
-                sha256: super::c6::rom::SHA,
-                previous: None,
+                size: crate::image::esp::C6_FIXTURE_SIZE as u32,
+                sha256: crate::image::esp::C6_FIXTURE_SHA256,
                 previous_md5: None,
                 rewrite: *rewrite_matching,
             },
@@ -281,7 +282,6 @@ impl Operation {
                 address: *address,
                 size: *size,
                 sha256,
-                previous: None,
                 target: match self {
                     Self::EspProgram { target, .. } => target.name(),
                     _ => "esp32c6",
@@ -293,14 +293,12 @@ impl Operation {
                 address,
                 size,
                 sha256,
-                previous_sha256,
                 ..
             } => Image {
                 address: *address,
                 size: *size,
                 sha256,
                 target: "nrf54l15",
-                previous: Some(previous_sha256),
                 previous_md5: None,
                 rewrite: false,
             },
@@ -351,7 +349,7 @@ impl Operation {
         if matches!(
             self,
             Self::EspProgram {
-                target: EspTarget::Esp32s3,
+                target: C3OrS3::Esp32s3,
                 c3_wake: true,
                 ..
             }
@@ -390,8 +388,17 @@ impl Operation {
                 && address.is_multiple_of(4096)
                 && *address <= 0x400000 - *size;
         }
-        if let Self::R2Digest { size } = self {
-            return (16..=0xd0000).contains(size) && size.is_multiple_of(16);
+        if let Self::R2Digest { size, standalone } = self {
+            return crate::image::rram_extent(*standalone, *size);
+        }
+        if let Self::R2Program {
+            replace_bootloader,
+            address,
+            ..
+        } = self
+            && *replace_bootloader != (*address == 0)
+        {
+            return false;
         }
         let Some(image) = self.image() else {
             return true;
@@ -407,11 +414,11 @@ impl Operation {
         };
         image.size != 0
             && hash(image.sha256)
-            && if let Some(previous) = image.previous {
-                hash(previous)
-                    && a % 16 == 0
-                    && end % 16 == 0
-                    && ((a == 0x20000 && end <= 0xf0000) || (a == 0xec000 && image.size == 16))
+            && if let Self::R2Program {
+                previous_sha256, ..
+            } = self
+            {
+                hash(previous_sha256) && crate::image::rram_write_extent(a, image.size)
             } else {
                 a.is_multiple_of(4096)
                     && end <= 0x400000
@@ -462,7 +469,7 @@ impl Grants {
         let mut ids = std::collections::HashSet::new();
         if entries.is_empty()
             || entries.iter().any(|(id, g)| {
-                !crate::physical::serial_id(id)
+                !crate::registry::valid_serial_id(id)
                     || published.is_some_and(|ids| !ids.contains(id))
                     || !g.action.valid()
                     || g.grant.is_nil()
@@ -504,9 +511,7 @@ impl Grants {
     }
 
     pub fn board_pending(&self, esp: bool, digest: &str) -> bool {
-        let family = if esp { "c6" } else { "r2" };
-        let path = self.root.join(format!("{family}-{digest}.pending"));
-        !absent(&path)
+        !absent(&super::pending_path(&self.root, esp, digest))
     }
 
     pub fn available(&self, g: &Grant) -> bool {
@@ -621,6 +626,10 @@ impl Grant {
         }
         if let Operation::RiscvSession { policy } = self.action {
             result["riscv"] = json!(policy);
+        }
+        if let Operation::R2Digest { standalone, size } = self.action {
+            result["address"] = json!(if standalone { 0 } else { 0x20000 });
+            result["size"] = json!(size);
         }
         if let Operation::EspRomReset { address, size, .. } = self.action {
             if let Some(chip) = self.action.wake_target() {
@@ -944,7 +953,7 @@ fn rom_preimage_binds_nonzero_sector_range() {
 
 #[test]
 fn interactive_does_not_inherit_write_access_or_allow_peripherals() {
-    use crate::riscv::Op;
+    use crate::debug::riscv::Op;
     let decode = |access: Value| {
         serde_json::from_value::<Grant>(json!({"grant":Uuid::new_v4(),"serial_sha256":"a".repeat(64),"action":{"type":"riscv_debug","access":access}})).unwrap()
     };
@@ -1090,5 +1099,25 @@ fn dual_grant_is_exclusive_and_has_two_bounded_budgets() {
         json!({"type":"s3_dual","steps":[1,1],"core":1}),
     ] {
         assert!(serde_json::from_value::<Operation>(invalid).is_err());
+    }
+}
+
+#[test]
+fn standalone_requires_explicit_boot_replacement() {
+    let v = json!({"type":"r2_program","address":0,"size":32768,"sha256":"a".repeat(64),"previous_sha256":"b".repeat(64)});
+    let valid = |x| serde_json::from_value::<Operation>(x).is_ok_and(|o| o.valid());
+    assert!(!valid(v.clone()));
+    let mut direct = v;
+    direct["replace_bootloader"] = json!(true);
+    assert!(valid(direct.clone()));
+    for (k, val) in [
+        ("address", json!(0x20000)),
+        ("size", json!(65552)),
+        ("size", json!(17)),
+        ("public_key_der_hex", json!("1".repeat(88))),
+    ] {
+        let mut bad = direct.clone();
+        bad[k] = val;
+        assert!(!valid(bad));
     }
 }

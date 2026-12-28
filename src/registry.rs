@@ -560,3 +560,41 @@ fn targeted_pause_preserves_other_leases_and_rolls_back_on_write_error() {
         );
     }
 }
+
+pub fn serial_id(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("serial-{}", crate::hex(&Sha256::digest(key)[..10]))
+}
+
+pub fn valid_serial_id(id: &str) -> bool {
+    id.strip_prefix("serial-").is_some_and(|s| {
+        s.len() == 20
+            && s.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    })
+}
+
+pub fn validate_publication(ids: &[String]) -> crate::Result<()> {
+    if ids.is_empty()
+        || ids.len() > 32
+        || ids
+            .iter()
+            .enumerate()
+            .any(|(i, id)| ids[..i].contains(id) || !valid_serial_id(id))
+    {
+        return Err("publish unique serial IDs from discover".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn publication_requires_unique_serial_ids() {
+    let id = "serial-0123456789abcdef0123".to_string();
+    assert!(validate_publication(std::slice::from_ref(&id)).is_ok());
+    assert!(validate_publication(&[id.clone(), id]).is_err());
+    assert!(validate_publication(&[]).is_err());
+    assert!(validate_publication(&["serial-0123456789abcdef012A".into()]).is_err());
+    let ids: Vec<_> = (0..33).map(|i| format!("serial-{i:020x}")).collect();
+    assert!(validate_publication(&ids[..32]).is_ok());
+    assert!(validate_publication(&ids).is_err());
+}

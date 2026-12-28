@@ -1,8 +1,7 @@
 //! Map OS serial metadata to USB interface IDs without opening a TTY.
 use super::{SerialEndpoint, binding};
-use crate::{Result, hex};
+use crate::Result;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 #[cfg(target_os = "linux")]
 use std::{
@@ -239,7 +238,7 @@ fn records(ports: &[Port]) -> Vec<Value> {
         } else {
             format!("{key}:port:{}", p.location)
         };
-        let id = format!("serial-{}", &hex(&Sha256::digest(&key))[..20]);
+        let id = crate::registry::serial_id(&key);
         let identity = if unique {
             key
         } else {

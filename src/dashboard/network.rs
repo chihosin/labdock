@@ -8,7 +8,7 @@ use tokio::{io::AsyncReadExt, process::Command, sync::watch};
 
 fn candidate(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v) => matches!(v.octets(), [100, 64..=127, ..]),
+        IpAddr::V4(v) => crate::network::tailnet_v4(v),
         IpAddr::V6(v) => v.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
     }
 }

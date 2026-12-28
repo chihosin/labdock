@@ -2,7 +2,7 @@ pub(crate) mod admin;
 mod discovery;
 mod operator;
 pub(crate) mod shared;
-use crate::{Result, registry::Registry, serial, wire};
+use crate::{Result, registry::Registry, serial, state::Directory, wire};
 use serde_json::{Value, json};
 use std::sync::{
     Arc,
@@ -16,6 +16,10 @@ use tokio::{
     task::JoinSet,
 };
 use uuid::Uuid;
+
+const STREAMS: usize = 16;
+// Keep four connections available for short queries under full load.
+const CONNECTIONS: usize = STREAMS + crate::jobs::WAITERS + 4;
 
 pub fn error(code: &str) -> Value {
     json!({"v":1,"event":"error","code":code,"message":code})
@@ -102,7 +106,7 @@ async fn handle(
             Err(code) => return wire::send(&mut stream, &error(code)).await,
         }
     }
-    if !service.locks.iter().all(Directory::intact) {
+    if !service.storage_intact() {
         service.freeze();
     }
     let instance = service.instance;
@@ -281,8 +285,12 @@ async fn handle(
 }
 
 impl Service {
+    fn storage_intact(&self) -> bool {
+        self.locks.iter().all(Directory::intact)
+    }
+
     fn edit(&mut self, id: String, alias: crate::labels::LabelEdit) -> Result<()> {
-        if !self.locks.iter().all(Directory::intact) {
+        if !self.storage_intact() {
             self.freeze();
             return Err("State directory unavailable".into());
         }
@@ -324,76 +332,6 @@ pub struct Storage {
     pub wait_network: bool,
     pub tui: bool,
     pub edits: std::collections::BTreeMap<String, crate::labels::LabelEdit>,
-}
-
-struct Directory {
-    path: std::path::PathBuf,
-    lock: std::fs::File,
-}
-
-impl Directory {
-    fn intact(&self) -> bool {
-        use std::os::unix::fs::MetadataExt;
-        let Ok(dir) = self.path.symlink_metadata() else {
-            return false;
-        };
-        let Ok(current) = self.path.join("service.lock").symlink_metadata() else {
-            return false;
-        };
-        let Ok(held) = self.lock.metadata() else {
-            return false;
-        };
-        use std::os::fd::AsRawFd;
-        let mut space = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-        if unsafe { libc::fstatvfs(self.lock.as_raw_fd(), space.as_mut_ptr()) } != 0 {
-            return false;
-        }
-        let space = unsafe { space.assume_init() };
-        space.f_flag & libc::ST_RDONLY == 0
-            && space.f_bavail > 0
-            && dir.is_dir()
-            && dir.uid() == unsafe { libc::geteuid() }
-            && dir.mode() & 0o077 == 0
-            && current.is_file()
-            && current.nlink() == 1
-            && current.dev() == held.dev()
-            && current.ino() == held.ino()
-            && dir.mode() & 0o200 != 0
-    }
-}
-fn lock_state(path: &std::path::Path) -> Result<Directory> {
-    use std::{
-        fs,
-        os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
-    };
-    if !path.try_exists()? {
-        fs::DirBuilder::new().mode(0o700).create(path)?;
-    }
-    let meta = path.symlink_metadata()?;
-    if !meta.is_dir() || meta.mode() & 0o077 != 0 || meta.uid() != unsafe { libc::geteuid() } {
-        return Err("private state directory required".into());
-    }
-    let lock = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .mode(0o600)
-        .open(path.join("service.lock"))?;
-    if !lock.metadata()?.is_file() {
-        return Err("invalid service lock".into());
-    }
-    lock.try_lock()
-        .map_err(|_| "busy: service state already in use")?;
-    let guard = Directory {
-        path: path.to_owned(),
-        lock,
-    };
-    if !guard.intact() {
-        return Err("invalid state lock or directory".into());
-    }
-    Ok(guard)
 }
 
 pub struct Publication {
@@ -439,7 +377,7 @@ pub async fn serve(
         state
             .into_iter()
             .chain(storage.scratch.as_deref())
-            .map(lock_state)
+            .map(Directory::lock)
             .collect::<Result<Vec<_>>>()?,
     );
     let access = state
@@ -447,7 +385,7 @@ pub async fn serve(
         .map(|dir| crate::management::Access::load(dir, &storage.server_name))
         .transpose()?;
     if physical && let Some(dir) = storage.scratch.as_deref() {
-        discovery::cleanup(dir)?;
+        crate::jobs::cleanup_staging(dir)?;
     }
     let grants = match (debug_grants.as_deref(), state) {
         (Some(p), _) => Some(Arc::new(crate::hardware::grants::Grants::load(
@@ -458,13 +396,12 @@ pub async fn serve(
         _ => None,
     };
     let (mut listener, mut tunnel) = if let Some(ids) = &publish {
-        if automatic {
-            crate::physical::validate_address(addr)?;
-        } else {
-            crate::physical::validate(ids, addr)?;
+        if !automatic {
+            crate::registry::validate_publication(ids)?;
         }
+        crate::network::validate_address(addr)?;
 
-        crate::physical::listen(addr, storage.wait_network).await?
+        crate::network::listen(addr, storage.wait_network).await?
     } else {
         if !addr.ip().is_loopback() {
             return Err("fixture service requires loopback".into());
@@ -524,7 +461,7 @@ pub async fn serve(
         endpoints,
         draining: Arc::default(),
         gaps: watch::channel(()).0,
-        streams: Arc::new(Semaphore::new(16)),
+        streams: Arc::new(Semaphore::new(STREAMS)),
         locks,
         state: state.map(ToOwned::to_owned),
     };
@@ -556,7 +493,7 @@ pub async fn serve(
     };
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut network = tokio::time::interval(crate::physical::NETWORK_CHECK);
+    let mut network = tokio::time::interval(crate::network::NETWORK_CHECK);
     network.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut observations = discovery::observe(&service);
     let mut panel_error = None;
@@ -579,7 +516,7 @@ pub async fn serve(
             }
             _=network.tick(),if storage.wait_network && tunnel.is_some()=>{
                 if let Some(index) = tunnel.as_mut()
-                    && let Err(e) = crate::physical::refresh(&mut listener, index)
+                    && let Err(e) = crate::network::refresh(&mut listener, index)
                 {
                     eprintln!("LabDock: could not rebind tunnel: {e}");
                 }
@@ -591,9 +528,9 @@ pub async fn serve(
             _=interrupt.recv()=>break,
             _=term.recv()=>break,
             Some(result)=clients.join_next()=>{let _ = result?;},
-            connection=listener.accept(),if clients.len()<24=>{
+            connection=listener.accept(),if clients.len()<CONNECTIONS=>{
                 let (s,remote)=connection?;
-                if !addr.ip().is_loopback() && crate::physical::validate_address(remote).is_err(){continue}
+                if !addr.ip().is_loopback() && crate::network::validate_address(remote).is_err(){continue}
                 clients.spawn(handle(s,service.clone(),tx.clone()));
             }
         }

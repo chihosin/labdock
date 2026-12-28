@@ -1,9 +1,12 @@
-mod dual;
-mod interactive;
-mod r2;
+mod arm;
+mod riscv;
 mod xtensa;
 use super::rsp::Parser;
-use crate::{Result, connect, hex, request, wire};
+use crate::{
+    Result, hex,
+    network::{connect, request},
+    wire,
+};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::{
@@ -341,7 +344,7 @@ pub(crate) async fn run(
     }
     let access = row
         .get("access")
-        .map(|v| serde_json::from_value::<crate::riscv::Access>(v.clone()))
+        .map(|v| serde_json::from_value::<crate::debug::riscv::Access>(v.clone()))
         .transpose()?;
     let dual = target == "esp32s3" && core.is_none();
     let action = if dual {
@@ -381,7 +384,7 @@ pub(crate) async fn run(
     }
     let app = row
         .get("riscv")
-        .map(|v| serde_json::from_value::<crate::riscv::Policy>(v.clone()))
+        .map(|v| serde_json::from_value::<crate::debug::riscv::Policy>(v.clone()))
         .transpose()?;
     let steps = if let Some(policy) = app {
         if !policy.valid() || policy.name() != target {
@@ -422,7 +425,7 @@ pub(crate) async fn run(
         let mut link = wire::DebugLink::new(&mut stream, true, true);
         unknown.push_str(", check both S3 cores and the host receipt");
         link.write(&req).await.map_err(|_| unknown.clone())?;
-        return dual::run(link, instance, grant, &interface, limits, listener)
+        return xtensa::dual(link, instance, grant, &interface, limits, listener)
             .await
             .map_err(|e| format!("{unknown}: {e}").into());
     }
@@ -440,7 +443,7 @@ pub(crate) async fn run(
         }
         let mut link = wire::DebugLink::new(&mut stream, true, v2);
         link.write(&req).await.map_err(|_| unknown.clone())?;
-        return interactive::run(link, instance, grant, access, listener, &interface)
+        return riscv::run(link, instance, grant, access, listener, &interface)
             .await
             .map_err(|e| format!("{unknown}: {e}").into());
     }
@@ -448,7 +451,7 @@ pub(crate) async fn run(
         .await
         .map_err(|_| unknown.clone())?;
     if target == "nrf54l15" {
-        return r2::control(stream, instance, grant, &interface, policy, listener)
+        return arm::control(stream, instance, grant, &interface, policy, listener)
             .await
             .map_err(|e| format!("{unknown}: {e}").into());
     }
@@ -493,7 +496,7 @@ pub(crate) async fn run(
                         && state["grant"] == grant.to_string()
                         && state["instance_id"] == instance.to_string()
                         && state.get("riscv").is_none()
-                        && xtensa::valid(&state, id, steps)
+                        && super::xtensa::valid_stop(&state, id, steps)
                 }
             }
         };
@@ -592,7 +595,7 @@ pub(crate) async fn run(
             None => {
                 let step = &end["data"]["operation"]["step"];
                 let (a0, sp) = initial.ok_or_else(|| unknown.clone())?;
-                crate::hardware::session::validate_c6(&end["data"], issued != 0).is_err()
+                crate::debug::riscv::validate_c6(&end["data"], issued != 0).is_err()
                     || (issued != 0 && (step["a0"][0] != a0 || step["sp"] != sp))
             }
         }
