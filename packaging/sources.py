@@ -20,6 +20,9 @@ TARGETS = (
     "aarch64-unknown-linux-musl",
     "x86_64-unknown-linux-musl",
 )
+# Cargo resolves build scripts and their dependencies for the runner.
+# Both macOS hosts are already in TARGETS. Linux runners use GNU, not musl.
+LINUX_HOSTS = ("aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
 
 
 def capture(*cmd):
@@ -68,7 +71,7 @@ def crates():
     patched = {name: probes.prepare(name, check=True) for name in probes.CHECKSUMS}
     selected = set()
     packages = {}
-    for target in TARGETS:
+    for target in (*TARGETS, *LINUX_HOSTS):
         data = json.loads(
             capture(
                 "cargo",

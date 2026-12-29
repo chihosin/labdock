@@ -126,3 +126,23 @@ esac
                 self.assertIn(b"checksum mismatch", result.stderr)
                 self.assertFalse(installed.exists())
                 script.write_bytes(original)
+
+    def test_recovery_binds_all_jobs_to_the_same_attempt(self):
+        import reassemble
+
+        tag = build("nightly")
+        sha = "a" * 40
+        run = dict(id=23, run_attempt=1, event="schedule", head_sha=sha, head_branch="main",
+                   head_repository={"full_name": channels.REPO}, path=".github/workflows/release.yml")
+        jobs = [dict(name=f"build (runner, target, labdock-{system}-{arch})",
+                     head_sha=sha, run_attempt=1, conclusion="success")
+                for system in ("linux", "macos") for arch in ("arm64", "x86_64")]
+        self.assertEqual(reassemble.validate(run, jobs, tag), sha)
+        for wrong in [jobs[1:], jobs[1:] + [jobs[0] | {"run_attempt": 2}],
+                      jobs[1:] + [jobs[0] | {"conclusion": "cancelled"}]]:
+            with self.assertRaises(ValueError):
+                reassemble.validate(run, wrong, tag)
+        for wrong in [run | {"event": "pull_request"}, run | {"head_branch": "other"},
+                      run | {"head_repository": {"full_name": "other/fork"}}]:
+            with self.assertRaises(ValueError):
+                reassemble.validate(wrong, jobs, tag)

@@ -68,7 +68,7 @@ def smoke(dist, tag):
             Path(n).name for n in tar.getnames() if n.startswith(base + "/crates/")
         ]
         assert any(n.startswith("serialport-") for n in crates)
-        for dependency in ("probe-rs", "probe-rs-target", "probe-rs-espressif", "espflash"):
+        for dependency in ("probe-rs", "probe-rs-target", "probe-rs-espressif", "espflash", "unescaper"):
             expected = {
                 f"{p['name']}-{p['version']}.crate"
                 for p in lock["package"] if p["name"] == dependency

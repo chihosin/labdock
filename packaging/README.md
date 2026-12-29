@@ -124,7 +124,8 @@ the locked build and installation scripts, both probe patches, the embedded Skil
 standard library notices and the original Cargo archives under `crates/`.
 The archive includes the unmodified MPL-2.0 serialport source.
 `THIRD-PARTY-NOTICES.txt` lists direct, transitive and build dependencies
-across all four targets and includes the musl notice. The binary includes probe-rs and its
+across all four targets and their native build hosts, including GNU/Linux
+for the static musl builds. It also includes the musl notice. The binary includes probe-rs and its
 Espressif plugin. Their locked archives include target descriptions and
 flash algorithms. The build script serializes every family from that registry
 separately. The binary includes all families. B01 and probe operations decode
@@ -277,3 +278,13 @@ reboot still need independent evidence.
    an older journal over a newer one. Host rollback cannot undo device
    programming. Record the result
    before any separate decision on permanent use.
+
+### Recover a packaging failure
+
+If all four native jobs passed on the same attempt, run **Reassemble native
+artifacts** on main with the original Actions run ID and exact `v` version.
+This read-only workflow checks the build origin and version, checks out the
+original tree, supplies the Linux build host platforms to older collectors,
+and checks the candidate again. It never moves tags or publishes releases.
+Compare the four executables with the original artifacts and verify the
+source, notices and installer before attaching the candidate to a draft.
