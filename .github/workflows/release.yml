@@ -1,11 +1,18 @@
-name: Test and prepare LabDock releases
+name: LabDock builds
 
 on:
   pull_request:
   push:
     branches: [main]
     tags: ['v*']
+  schedule:
+    - cron: '23 18 * * *' # 02:23 UTC+8
   workflow_dispatch:
+    inputs:
+      nightly:
+        description: Publish a Nightly prerelease from main (otherwise rehearse only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,7 +21,7 @@ env:
   RUST_VERSION: "1.100.1"
 
 concurrency:
-  group: labdock-release-${{ github.ref }}
+  group: labdock-release-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -22,18 +29,19 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      channel: ${{ steps.version.outputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - id: version
         name: Validate version and packaging
+        env:
+          NIGHTLY: ${{ inputs.nightly }}
         run: |
-          tag="v0.1.0-ci.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
-          PYTHONPATH=packaging python3 -c 'import release, sys; sys.exit(0 if release.TAG.fullmatch(sys.argv[1]) else "Expected vX.Y.Z or vX.Y.Z-rc.1")' "$tag"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          for file in install.sh packaging/openwrt/*.sh packaging/openwrt/*.init; do sh -n "$file"; done
+          python3 packaging/channels.py identify >> "$GITHUB_OUTPUT"
+          for file in install.sh docs/public/install.sh packaging/openwrt/*.sh packaging/openwrt/*.init; do sh -n "$file"; done
           python3 -m unittest discover -s packaging
 
   build:
@@ -112,8 +120,32 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  rolling:
+    if: github.repository == 'chihosin/labdock' && github.ref == 'refs/heads/main' && needs.prepare.outputs.channel != ''
+    needs: [prepare, package]
+    runs-on: ubuntu-24.04
+    concurrency: labdock-publish-${{ needs.prepare.outputs.channel }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Verify and publish this run's development packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          python3 packaging/channels.py publish
+
   draft:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.repository == 'chihosin/labdock' && github.event_name == 'push' && github.ref_type == 'tag'
     needs: [prepare, package]
     runs-on: ubuntu-24.04
     permissions:

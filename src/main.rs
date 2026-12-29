@@ -73,6 +73,9 @@ enum Command {
         /// Select an exact release, including a prerelease or an older version.
         #[arg(long)]
         version: Option<String>,
+        /// Switch channels. Without a selector, follow the installed build.
+        #[arg(long, value_enum, conflicts_with = "version")]
+        channel: Option<install::Channel>,
     },
     /// Remove this managed installation and retain private state and receipts.
     Uninstall,
@@ -243,9 +246,12 @@ async fn run(mut cli: Cli, mut report: Option<&mut agent::Run>) -> Result<()> {
         cli.endpoint = management::endpoint(None)?;
     }
     match cli.command {
-        Command::Update { check, version, .. } => {
-            install::update(check, version.as_deref(), cli.json)
-        }
+        Command::Update {
+            check,
+            version,
+            channel,
+            ..
+        } => install::update(check, version.as_deref(), channel, cli.json),
         Command::Uninstall => install::uninstall(cli.json),
         Command::Skill(skill) => skill.run(cli.json),
         Command::Pair(pair) => pair.run(cli.json).await,

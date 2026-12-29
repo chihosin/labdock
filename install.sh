@@ -2,6 +2,8 @@
 # Install the combined LabDock client and host.
 set -eu
 release_url=''
+release_version=''
+release_prefix=''
 
 release_hash() {
     case "$1" in
@@ -110,9 +112,10 @@ install_labdock() {
         trap 'exit 1' HUP INT TERM
         asset=labdock-openwrt-${artifact#linux-}
         asset=${asset%/labdock}.tar.gz
-        fetch "$release_url/$asset" "$tmp/package.tar.gz"
+        fetch "$release_url/$release_prefix$asset" "$tmp/package.tar.gz"
         [ "$(hash_file "$tmp/package.tar.gz")" = "$(release_hash "$asset")" ] || fail "OpenWrt checksum mismatch"
         tar -xzf "$tmp/package.tar.gz" -C "$tmp"
+        [ "$("$tmp/labdock" --version)" = "labdock $release_version" ] || fail "release version mismatch"
         (cd "$tmp" && sh setup.sh "$bind_addr")
         return
     fi
@@ -154,7 +157,7 @@ install_labdock() {
         cp "$source_path" "$file"
     elif [ "$mode" = release ]; then
         asset=labdock-${artifact%/labdock}
-        fetch "$release_url/$asset" "$file"
+        fetch "$release_url/$release_prefix$asset" "$file"
         [ "$(hash_file "$file")" = "$(release_hash "$asset")" ] || fail "binary checksum mismatch"
     else
         if [ "$mode" = --url ]; then
@@ -180,7 +183,7 @@ install_labdock() {
     version=$("$file" --version)
     case "$version" in 'labdock '*) ;; *) fail "unexpected executable" ;; esac
     if [ "$mode" = release ]; then
-        [ "$version" = "labdock ${release_url##*/v}" ] || fail "release version mismatch"
+        [ "$version" = "labdock $release_version" ] || fail "release version mismatch"
     fi
     release=$root/releases/$digest
     if [ -e "$release" ] || [ -L "$release" ]; then

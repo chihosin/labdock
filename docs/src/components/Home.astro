@@ -1,0 +1,78 @@
+---
+import { readFileSync } from "node:fs";
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import Action from "./Action.astro";
+import Workflows from "./Workflows.astro";
+import AgentPrompts from "./AgentPrompts.astro";
+import { localeRoot } from "../paths";
+import { repository } from "../../content.config.mjs";
+import Layout from "./Layout.astro";
+import Player from "./bench/Player.astro";
+import Quick from "./Quick.astro";
+
+interface Props { zh?: boolean }
+const { zh = false } = Astro.props;
+const base = localeRoot(zh);
+const t = (en: string, cn: string) => zh ? cn : en;
+const stable = process.env.STABLE_TAG;
+const version = readFileSync("../Cargo.toml", "utf8").match(/^version = "(.+)"/m)![1];
+const title = t("Share a development board over Tailscale", "通过 Tailscale 共享远端开发板");
+const description = t(
+  "Plug the board into a Linux, macOS or OpenWrt host. Pair your workstation over Tailscale to share the serial console, debug with GDB or program and verify firmware.",
+  "开发板通过 USB 接在 Linux、macOS 或 OpenWrt 主机上。工作站通过 Tailscale 配对后，就能共享串口、用 GDB 调试、烧录并校验固件。"
+);
+const paths = [
+  ["start/#fixture", t("Try without a board", "无板试用"), t("Send a ping between two local terminals.", "用两个本地终端收发第一条串口消息。")],
+  ["host/#host", t("Set up a host", "搭建设备主机"), t("Choose USB ports and approve workstations.", "选择要共享的 USB 接口，批准配对请求。")],
+  ["host/#pair", t("Join a bench", "加入已有实验台"), t("Pair a workstation and find the right board.", "配对工作站，核对主机与开发板。")],
+];
+---
+<Layout {zh} {title} {description}>
+  <section class="hero">
+    <div class="hero-text">
+      <a class="version" href={repository + (stable ? "/releases/tag/" + stable : "/blob/main/CHANGELOG.md")}>
+        <span>{stable || "v" + version}</span><span><i></i>{stable ? t("Stable", "稳定版") : t("Source build", "源码构建")}</span>
+      </a>
+      <h1 id="_top" tabindex="-1">{t("Share a board", "远程共享开发板")}<br/>{t("in your terminal", "在终端里协作")}</h1>
+      <p>{description}</p>
+      <div class="actions">
+        <Action href={base + "/docs/start/"}>{t("Install LabDock", "安装 LabDock")}</Action>
+        <Action href={base + "/demo/"} icon="play">{t("View demo", "交互演示")}</Action>
+      </div>
+      <Quick {zh} stable={!!stable} />
+    </div>
+    <Player {zh} />
+  </section>
+  <nav class="paths" aria-label={t("Ways to start", "按场景入门")}>
+    {paths.map(([slug, label, hint]) => (
+      <a href={base + "/docs/" + slug}>
+        <strong>{label}<ArrowUpRight size={20} aria-hidden="true" /></strong>
+        <span>{hint}</span>
+      </a>
+    ))}
+  </nav>
+  <Workflows {zh} />
+  <AgentPrompts {zh} />
+</Layout>
+
+<style>
+  .paths {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-inline: var(--site-gutter); border-bottom: var(--border);
+    background: var(--soft);
+  }
+  .paths a { padding: 1.4rem var(--pad); }
+  .paths a + a { border-inline-start: var(--border); }
+  .paths strong { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+  .paths span { display: block; font-size: .95rem; color: var(--sub); margin-top: .35rem; }
+  .paths a:is(:hover, :focus-visible) { background: var(--accent); }
+  @media (width > 90rem) {
+    .paths a:first-child { border-inline-start: var(--border); }
+    .paths a:last-child { border-inline-end: var(--border); }
+  }
+  @media (width < 48rem) {
+    .paths { grid-template-columns: minmax(0, 1fr); }
+    .paths a { padding-block: 1rem; }
+    .paths a + a { border-inline-start: 0; border-top: 1px solid var(--ink); }
+  }
+</style>

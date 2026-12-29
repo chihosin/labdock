@@ -1,0 +1,211 @@
+---
+import Copy from "@lucide/astro/icons/copy";
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import Roll from "./Roll.astro";
+import { localeRoot } from "../paths";
+
+interface Props { zh: boolean }
+const { zh } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh);
+const prompts = [
+  {
+    id: "watch", label: t("Watch UART", "旁观串口"),
+    prompt: t("On profile lab, watch the existing console for the serial ID I supplied for 30 seconds. Report new errors and the run ID. Keep input with me. Stop if there is no active console or the session changes.",
+      "在 lab 配置下，使用我给的串口 ID 旁观已有控制台 30 秒，报告新错误和运行 ID。输入权留给我。没有活动会话或会话变化就停止。"),
+    tool: 'labdock --profile lab --json --summary serial "$SERIAL_ID" --watch --duration 30',
+    reply: t("There was no active session to join. I left the port closed and collected no logs.",
+      "检查时没有活动会话。我没有打开串口，也没有采集到日志。"),
+    href: "/docs/exchange/#capture",
+  },
+  {
+    id: "inventory", label: t("Find a board", "查找开发板"),
+    prompt: t("On profile lab, list published interfaces that could belong to my ESP32-S3. Keep all ports closed and flag any uncertainty about the chip.",
+      "在 lab 配置下列出可能属于 ESP32-S3 的已发布接口。保持所有端口关闭，说明有哪些信息还不能确认。"),
+    tool: "labdock --profile lab --json list",
+    reply: t("One USB group lists CDC and JTAG, but only the serial port is published. Several ESP chips share this USB ID. Check the board label before selecting the target.",
+      "有一组 USB 设备列出了 CDC 和 JTAG，目前只发布了串口。多款 ESP 芯片共用这个 USB ID，选择目标前请核对板卡标签。"),
+    href: "/docs/hardware/#identity",
+  },
+  {
+    id: "image", label: t("Check an image", "核对镜像"),
+    prompt: t("Use the supplied chip model, file and offset to check the image offline. Compare the address, byte count and SHA-256 with the approved values. Stop before uploading anything.",
+      "按我提供的芯片型号、文件和偏移量离线检查镜像。对照批准的地址、字节数和 SHA-256，不要上传任何文件。"),
+    tool: 'labdock image --target "$TARGET" "$IMAGE_SPEC"',
+    reply: t("The address and byte count match. The digest differs, so I stopped before contacting the host.",
+      "地址和字节数相符，但摘要与批准值不同。我已停止，未连接主机。"),
+    href: "/docs/firmware/#image",
+  },
+  {
+    id: "receipt", label: t("Recover a result", "找回烧录结果"),
+    prompt: t("The client disconnected during programming. Use the original endpoint, task ID and receipt directory to check the result. Do not resubmit the write or reset the board.",
+      "烧录时客户端断线了。请使用原端点、任务 ID 和回执目录查回结果。不要重新提交或复位开发板。"),
+    tool: 'labdock --endpoint "$ENDPOINT" --json job "$TASK_ID" --receipts "$RECEIPTS" --wait',
+    reply: t("The host reports a successful write with ROM verification. The receipt has no boot evidence. I left the board untouched.",
+      "主机报告写入成功，ROM 校验通过。回执里没有启动证据。我没有再操作开发板。"),
+    href: "/docs/recovery/#query",
+  },
+];
+---
+<section class="section agent" id="prompts" aria-labelledby="prompt-heading">
+  <span class="eyebrow">Agent Skill</span>
+  <h2 id="prompt-heading">{t("Give an agent one task", "让助手执行一项任务")}</h2>
+  <p class="intro">
+    <a href={base + "/docs/agent/#install"}>{t("Install the Skill", "安装 Skill")}</a>{t(
+      " and start a new session. These replies are examples. Set your own profile, device and limits before using a prompt.",
+      " 后开启新会话。下方回答均为示例。使用提示词前，请按实际情况指定主机、设备和允许的操作。")}
+  </p>
+  <div class="prompt-browser">
+    <div class="tasks" role="tablist" aria-label={t("LabDock tasks", "实验台任务")} aria-orientation="vertical">
+      {prompts.map(({id,label},i) => (
+        <button role="tab" type="button" id={"task-"+id} aria-controls={"prompt-"+id} aria-selected={i===0} tabindex={i===0 ? 0 : -1}>
+          <Roll>{label}</Roll><i class="pixel-arrow" aria-hidden="true"></i>
+        </button>
+      ))}
+    </div>
+    <div class="conversations">
+      {prompts.map(({id,prompt,tool,reply,href},i) => (
+        <div role="tabpanel" class="conversation" id={"prompt-"+id} aria-labelledby={"task-"+id} hidden={i!==0}>
+          <p class="question">{"$meshbus-labdock " + prompt}</p>
+          <div class="source"><i aria-hidden="true"></i>{tool}</div>
+          <p class="reply">{reply}</p>
+          <div class="prompt-actions">
+            <button type="button" data-copied={t("Copied", "已复制")} data-selected={t("Text selected", "已选中文本")}>
+              <Copy size={16} aria-hidden="true" /><span aria-live="polite">{t("Copy prompt", "复制提示词")}</span>
+            </button>
+            <a href={base + href}>{t("View steps", "查看步骤")}<ArrowUpRight size={16}/></a>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<script>
+  const browser = document.querySelector(".prompt-browser")!;
+  const tabs = Array.from(browser.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  function activate(current: HTMLButtonElement) {
+    for (const tab of tabs) {
+      const active = tab === current;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")!)!.hidden = !active;
+    }
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activate(tab));
+    tab.addEventListener("keydown", event => {
+      const next = {
+        ArrowUp: index - 1, ArrowLeft: index - 1,
+        ArrowDown: index + 1, ArrowRight: index + 1,
+        Home: 0, End: tabs.length - 1,
+      }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      const target = tabs[(next + tabs.length) % tabs.length];
+      activate(target);
+      target.focus();
+    });
+  });
+
+  for (const panel of browser.querySelectorAll(".conversation")) {
+    const copy = panel.querySelector("button")!;
+    const prompt = panel.querySelector(".question")!;
+    const status = copy.querySelector("span")!;
+    const label = status.textContent;
+    let reset: number;
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(prompt.textContent!);
+        status.textContent = copy.dataset.copied!;
+      } catch {
+        window.getSelection()?.selectAllChildren(prompt);
+        status.textContent = copy.dataset.selected!;
+      }
+      clearTimeout(reset);
+      reset = window.setTimeout(() => { status.textContent = label; }, 1800);
+    });
+  }
+</script>
+
+<style>
+  .agent { scroll-margin-top: var(--sl-nav-height); }
+  .agent h2 { margin-bottom: 1.15rem; }
+  .agent .intro { max-width: 40em; margin-bottom: 1.5rem; text-wrap: balance; }
+  .agent .intro a { color: var(--brand); text-decoration: underline; text-underline-offset: .18em; }
+  .agent .intro a:hover { background: var(--accent); color: var(--ink); }
+  .prompt-browser {
+    display: grid; grid-template-columns: 1fr 2fr;
+    border: var(--border);
+  }
+  .tasks {
+    display: grid; grid-auto-rows: 1fr;
+    border-right: var(--border); gap: var(--rule); background: var(--ink);
+  }
+  .tasks button {
+    display: flex; justify-content: space-between; align-items: center;
+    min-height: clamp(3.55rem, 5cqw, 4.45rem); padding: .75rem 1.1rem;
+    text-align: left; text-transform: uppercase; background: var(--paper);
+    font: .98rem/1.3 var(--display); letter-spacing: .025em;
+  }
+  .tasks button:lang(zh) { font-weight: 620; }
+  .tasks button:hover { background: var(--soft); }
+  .tasks button[aria-selected=true] { background: var(--accent); }
+  .tasks i { display: none; }
+  .tasks button[aria-selected=true] i { display: block; font-size: .8rem; }
+  .tasks button:focus-visible { outline: 2px solid var(--ink); outline-offset: -5px; }
+  .conversations {
+    display: grid; place-items: center; padding: clamp(1.5rem, 3cqw, 3rem);
+    background:
+      linear-gradient(var(--grid) 1px, transparent 1px) center / 40px 40px,
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px) center / 40px 40px,
+      var(--soft);
+  }
+  .conversation {
+    grid-area: 1 / 1; width: min(100%, 34rem);
+    padding: 1.5rem; border: var(--border); background: white;
+    box-shadow: 4px 4px var(--ink); font-size: .98rem;
+    overflow-wrap: anywhere;
+  }
+  /* Reserve the tallest conversation's space so switching prompts never moves the footer. */
+  .conversation[hidden] { display: block; visibility: hidden; }
+  .question {
+    width: fit-content; max-width: 92%; margin-left: auto;
+    padding: .55rem .8rem; background: var(--accent);
+    text-align: left; user-select: all;
+  }
+  .source {
+    display: flex; align-items: center; gap: .5rem; margin: 1.55rem 0 .65rem;
+    color: var(--sub); font: .8rem/1.4 var(--sl-font-mono);
+  }
+  .source i {
+    flex: none; width: 4px; height: 4px; margin-inline: 7px; border-radius: 50%;
+    background: var(--brand); box-shadow: -7px 0 var(--line), 7px 0 var(--ink);
+  }
+  .prompt-actions {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: .85rem 0 -.45rem; color: var(--brand); font-size: .85rem;
+  }
+  .prompt-actions :is(a,button) {
+    display: inline-flex; gap: .4rem; align-items: center; padding-block: .5rem;
+  }
+  .prompt-actions :is(a,button):hover { color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
+  @media (prefers-reduced-motion: no-preference) {
+    .tasks button { transition: background-color 180ms ease; }
+    .conversation:not([hidden]) .question { animation: appear 250ms var(--snap) both; }
+    .conversation:not([hidden]) .reply { animation: appear 300ms 160ms var(--snap) both; }
+    @keyframes appear { from { opacity: 0; translate: 0 5px; } }
+  }
+  @container (max-width: 47rem) {
+    .prompt-browser { grid-template-columns: minmax(0, 1fr); }
+    .tasks { grid-template-columns: repeat(2,minmax(0,1fr)); border: 0; border-bottom: var(--border); }
+    .tasks button {
+      justify-content: center; min-height: 2.9rem; padding: .5rem .25rem; font-size: clamp(.68rem, 3.2cqw, .84rem);
+    }
+    .tasks button[aria-selected=true] i { display: none; }
+    .conversations { padding: 1.75rem 1rem; grid-template-columns: minmax(0, 1fr); }
+    .conversation { padding: 1rem; font-size: .91rem; }
+    .source { margin-top: 1rem; font-size: .75rem; }
+    .prompt-actions :is(a,button) { min-height: 2.75rem; }
+  }
+</style>

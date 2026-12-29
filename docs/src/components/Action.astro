@@ -1,0 +1,35 @@
+---
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import Play from "@lucide/astro/icons/play";
+import Roll from "./Roll.astro";
+
+interface Props {
+  href: string;
+  icon?: "arrow" | "play" | "external";
+  header?: boolean;
+}
+const { href, icon = "arrow", header = false } = Astro.props;
+---
+<a href={href} class:list={["slide", header ? "start" : "action", { primary: !header && icon === "arrow" }]}>
+  <Roll><slot /></Roll>
+  {["exit", "enter"].map(direction => (
+    <i class:list={[direction, { "pixel-arrow": icon === "arrow" }]} aria-hidden="true">
+      {icon === "play" && <Play size={16} fill="currentColor" />}
+      {icon === "external" && <ArrowUpRight size={19} />}
+    </i>
+  ))}
+</a>
+<style>
+  .slide { position: relative; overflow: clip; --tile: 2.42rem; }
+  .slide i {
+    display: grid; place-items: center; align-self: stretch; width: var(--tile);
+    color: var(--accent); background: var(--ink);
+  }
+  .slide .enter { position: absolute; inset: 0 auto 0 0; translate: -100%; }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .slide > :global(.roll), .slide i { transition: translate 300ms var(--snap); }
+    .slide:hover > :global(.roll) { translate: var(--tile); }
+    .slide:hover .exit { translate: 100%; }
+    .slide:hover .enter { translate: 0; }
+  }
+</style>

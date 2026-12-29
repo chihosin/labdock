@@ -1,0 +1,52 @@
+<g stroke="#031521" stroke-width="2.5" stroke-linejoin="round">
+  <!-- Two external antennas behind the service host -->
+  {[0,1].map(i => (
+    <g transform={i ? "translate(583 111)" : "translate(477 63)"}>
+      <rect x="-8" y="-22" width="16" height="31" rx="4" fill="#143e50"/>
+      <path d={i ? "M-6-16V-85H6V-16Z" : "M-6-16V-51H6V-16Z"} fill="#28566c" stroke="#0b2735"/>
+      <path d={i ? "M-4-16V-84H5" : "M-4-16V-50H5"} fill="none" stroke="#7fadc1" stroke-width="2"/>
+      <path d="M-6-21H6" stroke="var(--signal)" stroke-width="3"/>
+    </g>
+  ))}
+  <path fill="#113949" d="M351 111 469 54 605 118V161L486 219 351 156Z"/>
+  <path fill="#17485c" d="M351 111 486 175V219L351 156Z"/>
+  <path fill="#226a7d" d="M351 111 469 54 605 118 486 175Z"/>
+  <path fill="url(#host-top)" d="M351 104 469 47 605 111V121L486 179 351 115Z"/>
+  <path fill="url(#host-top)" stroke="#ffbe76" stroke-width="2" d="M353 104 469 49 603 111 486 167Z"/>
+  <path d="M486 168V177M354 117 486 180 603 123" fill="none" stroke="#092a38" stroke-width="3"/>
+  <path d="M486 167 600 112" stroke="#ffdbb5" stroke-width="2"/>
+  <g transform="matrix(1 -.48 0 1 492 183)" stroke="none">
+    <rect width="107" height="24" fill="#0a2232"/>
+    {Array.from({length: 13},(_,i) =>
+      <g transform={"translate("+ (6+i*7.8)+" 0)"}>
+        <path d="M0 3V22" stroke="#31566a" stroke-width="4"/>
+        <path d="M-2 3V22" stroke="#557785" stroke-width="1"/>
+      </g>
+    )}
+  </g>
+  <g transform="matrix(1 .47 0 1 355 124)">
+    <rect width="127" height="25" rx="2" fill="#092736"/>
+    {[0,1].map(i =>
+      <g transform={"translate("+(i*31+5)+" 3)"}>
+        <rect width="27" height="20" stroke-width="1" fill="#bcd6dd"/>
+        <path fill="#152e40" stroke="none" d="M3 3h21v11h-6v3H8v-3H3Z"/>
+        <path stroke="#bce6e1" stroke-width="4" stroke-dasharray="1.6 1.8" d="M5 5h18"/>
+      </g>)}
+    <rect x="72" y="4" width="30" height="17" fill="#a1bdca" stroke="none"/>
+    <rect x="75" y="7" width="24" height="11" fill="#124875" stroke-width="1"/>
+    <path d="M109 9H121" stroke-width="5" stroke="var(--accent)" stroke-dasharray="4 4"/>
+    <path d="M109 17H121" stroke-width="5" stroke="var(--signal)" stroke-dasharray="4 4"/>
+  </g>
+  <g transform="matrix(1 .47 -1 .48 469 52)" stroke="none">
+    {Array.from({length:7},(_,i) =>
+      <path d={"M"+(8+i*7)+" 8v34"} stroke="#642709" stroke-width="3"/>
+    )}
+    <g transform="translate(60 54)">
+      <path d="M0 20 25 3 50 20 25 37Z" fill="#ffe8be" opacity=".2"/>
+      <path d="M7 13 22 20 7 27M27 27h14" stroke="#efffff" stroke-width="5" fill="none"/>
+    </g>
+    <path d="M7 99h23" stroke="#fff5df" stroke-width="5" stroke-dasharray="5 4"/>
+    <path d="M34 99h5" stroke="var(--signal)" stroke-width="5"/>
+    <path d="M110 14V97" stroke="#a44013" stroke-width="2"/>
+  </g>
+</g>

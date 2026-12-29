@@ -1,0 +1,126 @@
+name: Documentation site
+
+on:
+  pull_request:
+    paths: &paths
+      - docs/**
+      - README.md
+      - Cargo.toml
+      - CHANGELOG.md
+      - packaging/channels.py
+      - .github/workflows/pages.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_run:
+    workflows: [LabDock builds]
+    branches: [main]
+    types: [completed]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified site from main to GitHub Pages
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: labdock-pages-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.path == '.github/workflows/release.yml' &&
+       github.event.workflow_run.event != 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.checkout.outputs.commit }}
+      main: ${{ steps.index.outputs.main }}
+      nightly: ${{ steps.index.outputs.nightly }}
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'release' && 'refs/heads/main' || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm test
+      - run: npm run check
+      - name: Find the published stable version
+        if: &publish >-
+          github.repository == 'chihosin/labdock' &&
+          ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_run' || inputs.publish)) ||
+           (github.event_name == 'release' && !github.event.release.prerelease))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stable=$(gh release list --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          if [[ "$stable" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "STABLE_TAG=$stable" >> "$GITHUB_ENV"; fi
+      - name: Build and check the published paths
+        env:
+          SITE_URL: https://labdock.chihosin.ink/
+        run: npm run build
+      - name: Export verified channel indexes
+        id: index
+        if: *publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 ../packaging/channels.py export --dir dist/channels >> "$GITHUB_OUTPUT"
+      - name: Package the verified site
+        if: *publish
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/dist
+
+  deploy:
+    if: *publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  retain:
+    if: *publish
+    needs: [build, deploy]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+          persist-credentials: false
+      - name: Verify public indexes before retiring older downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYED_MAIN: ${{ needs.build.outputs.main }}
+          DEPLOYED_NIGHTLY: ${{ needs.build.outputs.nightly }}
+        run: |
+          for delay in 0 10 20 30 60 120; do
+            sleep "$delay"
+            if python3 packaging/channels.py retain; then exit 0; fi
+          done
+          exit 1

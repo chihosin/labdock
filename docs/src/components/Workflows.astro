@@ -1,0 +1,139 @@
+---
+import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import Play from "@lucide/astro/icons/play";
+import { workflows } from "../../content.config.mjs";
+import { localeRoot } from "../paths";
+import Roll from "./Roll.astro";
+import Illustration from "./Illustration.astro";
+
+interface Props { zh: boolean }
+const { zh } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh);
+const examples = {
+  serial: {
+    detail: t("Join a live UART without opening the port. Pass input to a teammate while both terminals keep receiving logs.",
+      "只加入已有会话，避免开串口触发复位。交接输入权时，双方都能继续看日志。"),
+    step: "serial", link: t("Watch the UART", "观察串口"),
+  },
+  debug: {
+    detail: t("Use a one-time grant to capture both ESP32-S3 cores. For interactive debugging, start a separate GDB session.",
+      "用一次性授权读取 ESP32-S3 双核快照。需要交互调试时，另行授权并连接本地 GDB。"),
+    step: "debug", link: t("See a snapshot", "查看双核快照"),
+  },
+  firmware: {
+    detail: t("Review the image offline and check it against the host grant. Recover the result by task ID if the connection drops.",
+      "离线检查镜像，再与主机授权比对。烧录时断线，可用原任务 ID 和回执查回结果。"),
+    step: "verify", link: t("Check a receipt", "查询任务回执"),
+  },
+  dashboard: {
+    detail: t("See who holds a port in Dashboard. Pause a USB group or approve a workstation in Dashboard or LuCI.",
+      "从终端仪表盘查看端口占用。在仪表盘或 LuCI 中暂停整个 USB 设备组，或批准工作站配对。"),
+    step: "pair", link: t("See pairing", "查看配对"),
+  },
+};
+---
+<section class="workflows" id="workflows" aria-labelledby="workflows-title">
+  <div class="workflow-head">
+    <h2 id="workflows-title">{t("Bench tasks","常用硬件操作")}</h2>
+    <a href={base+"/docs/hardware/"}><Roll>{t("Supported hardware","支持的硬件")}</Roll><ArrowUpRight size={18}/></a>
+  </div>
+  <div class="workflow-grid">
+    {workflows.map(([slug,en,cn]) => {
+      const {detail, step, link} = examples[slug as keyof typeof examples];
+      return (
+        <article>
+          <a class="guide" href={base+"/docs/"+slug+"/"}>
+            <h3>{t(en,cn)}<ArrowUpRight size={21}/></h3>
+            <p>{detail}</p>
+          </a>
+          <a class="specimen" href={base+"/demo/#"+step} aria-label={link}>
+            <Illustration {slug} />
+            <span><Play size={14} fill="currentColor"/>{link}</span>
+          </a>
+        </article>
+      );
+    })}
+  </div>
+</section>
+
+<script>
+  // Play once on entry. Returning to a diagram by mouse or keyboard replays it.
+  const threshold = .15;
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.intersectionRatio < threshold) continue;
+      entry.target.setAttribute("data-visible", "");
+      observer.unobserve(entry.target);
+    }
+  }, { threshold });
+  for (const item of document.querySelectorAll(".workflow-grid article")) {
+    const art = item.querySelector(".specimen")!;
+    observer.observe(art);
+    const replay = () => {
+      const sequence = art.querySelector("svg")!.getAnimations({subtree:true});
+      if (sequence.every(a => a.playState === "finished")) sequence.forEach(a => a.play());
+    };
+    item.addEventListener("pointerenter", replay);
+    item.addEventListener("focusin", replay);
+  }
+</script>
+
+<style>
+  .workflows {
+    container-type: inline-size; scroll-margin-top: var(--sl-nav-height);
+    padding: clamp(3rem, 16svh - 5rem, 5rem) var(--section-inset);
+    border-bottom: var(--border);
+  }
+  .workflow-head, .workflow-head a, .guide h3 {
+    display: flex; align-items: center; justify-content: space-between; gap: .7rem;
+  }
+  .workflow-head { padding-bottom: clamp(1.35rem, 2cqw, 1.75rem); }
+  .workflow-head a { font-size: .94rem; white-space: nowrap; }
+  .workflow-head a:hover { text-decoration: underline; }
+  .workflow-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: var(--ink); gap: var(--rule); border: var(--border);
+  }
+  article {
+    display: grid; grid-row: span 2; grid-template-rows: subgrid;
+    grid-template-columns: minmax(0,1fr); row-gap: 1px;
+  }
+  .guide { display: block; background: var(--paper); padding: clamp(.95rem, 1.45cqw, 1.3rem); }
+  .guide h3 { font-size: clamp(1.22rem, 1.9cqw, 1.65rem); margin-bottom: .8rem; }
+  .guide h3 :global(svg) { flex: none; }
+  .guide p { font-size: clamp(.95rem, 1.31cqw, 1.125rem); }
+  .guide:is(:hover,:focus-visible) h3 { color: var(--brand); }
+  .workflow-grid a:focus-visible { outline: 3px solid var(--brand); outline-offset: -4px; }
+  .specimen {
+    display: grid; place-items: center; position: relative; overflow: clip; container-type: inline-size;
+    background: radial-gradient(var(--line) .85px, transparent 1px) center / 24px 24px,
+      linear-gradient(125deg, var(--paper), var(--soft));
+    font: 400 1rem var(--sl-font-mono);
+  }
+  .specimen > :global(svg) { display: block; width: 100%; height: auto; }
+  .specimen :global(text) { font-variant-numeric: tabular-nums; }
+  .specimen span {
+    position: absolute; right: 0; bottom: 0; display: flex; align-items: center;
+    padding: min(1.25cqw, .55rem) .8rem; gap: .45rem; background: var(--ink); color: white;
+    font: 600 clamp(.75rem, 2.45cqw, .88rem)/1.2 var(--sl-font); translate: 0 calc(100% + 1px);
+  }
+  article:first-child .specimen span { left: 0; right: auto; }
+  article:nth-child(even) .specimen span { inset: 0 auto auto 0; translate: 0 calc(-100% - 1px); }
+  article .specimen:is(:hover,:focus-visible) span { translate: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .guide h3 :global(svg), .specimen span { transition: translate .3s var(--snap); }
+    .guide:hover h3 :global(svg) { translate: 2px -2px; }
+    .specimen[data-visible] :global(.callout) { animation: reveal .48s var(--at, 1.4s) var(--snap) both; }
+    @keyframes reveal {
+      from { opacity: 0; translate: 0 9px; }
+      75% { translate: 0 -1px; }
+    }
+  }
+  @container (width < 44rem) {
+    .workflow-grid { grid-template-columns: minmax(0,1fr); }
+    .workflow-head { flex-wrap: wrap; }
+    .workflow-head a { font-size: .85rem; }
+    .guide h3 { font-size: clamp(1.08rem, 5.1cqw, 1.4rem); margin-bottom: .58rem; }
+  }
+</style>

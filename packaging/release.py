@@ -20,6 +20,9 @@ IDENTIFIER = rf"(?:{VERSION}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
 TAG = re.compile(
     rf"v{VERSION}\.{VERSION}\.{VERSION}(?:-{IDENTIFIER}(?:\.{IDENTIFIER})*)?"
 )
+ROLLING = re.compile(
+    rf"v{VERSION}\.{VERSION}\.{VERSION}-(main|nightly)\.([1-9][0-9]*)\.([1-9][0-9]*)\.g([0-9a-f]{{40}})"
+)
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
@@ -139,7 +142,12 @@ def assemble(source, output, repo, tag, worktree=False):
     script = (ROOT / "install.sh").read_text()
     if script.count("# RELEASE_HASHES") != 1 or script.count("release_url=''") != 1:
         raise ValueError("unknown installer template")
-    url = f"https://github.com/{repo}/releases/download/{tag}"
+    build = ROLLING.fullmatch(tag)
+    ref = f"{build[1]}-builds" if build else tag
+    prefix = f"{tag}-" if build else ""
+    url = f"https://github.com/{repo}/releases/download/{ref}"
+    script = script.replace("release_version=''", f"release_version='{tag[1:]}'")
+    script = script.replace("release_prefix=''", f"release_prefix='{prefix}'")
     script = script.replace("release_url=''", f"release_url='{url}'").replace(
         "        # RELEASE_HASHES", cases
     )

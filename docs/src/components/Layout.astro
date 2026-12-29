@@ -1,0 +1,27 @@
+---
+import Roll from "./Roll.astro";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { localeRoot, root } from "../paths";
+import { repository } from "../../content.config.mjs";
+import "../styles/landing.css";
+
+interface Props { zh: boolean; title: string; description: string }
+const { zh, title, description } = Astro.props;
+const prefix = localeRoot(zh);
+---
+<StarlightPage frontmatter={{ title, description, template: "splash", pagefind: false }}>
+  <div class="landing not-content">
+    <slot />
+    <footer class="site-end">
+      <a class="footer-brand" href={prefix + "/"}><img width="100" height="40" src={root + "/logo-compact.svg"} alt="LabDock" /></a>
+      <div>
+        <a href={prefix + "/docs/"}><Roll>{zh ? "文档" : "Documentation"}</Roll></a>
+        <a href={prefix + "/demo/"}><Roll>{zh ? "交互演示" : "Demo"}</Roll></a>
+        <a href={prefix + "/docs/cli/"}><Roll>CLI</Roll></a>
+        <a href={repository}><Roll>GitHub</Roll></a>
+        <a href={repository + "/blob/main/LICENSE"}><Roll>GPL-3.0-or-later</Roll></a>
+        <a href={root + "/notices.txt"}><Roll>{zh ? "第三方声明" : "Notices"}</Roll></a>
+      </div>
+    </footer>
+  </div>
+</StarlightPage>

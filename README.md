@@ -1,4 +1,4 @@
-# LabDock
+# ![LabDock](docs/public/logo-horizontal.svg)
 
 LabDock provides a Rust CLI and server for UART, hardware debugging and
 verified programming over Tailscale. Use the same binary for a headless
@@ -8,12 +8,13 @@ Scripts use `--json`. Run `labdock --help` for commands.
 
 ## Install or upgrade
 
-The stable installer becomes available with the first **published stable
-release**. Until then use a [local build](#local-build-on-linux-or-macos)
-or the exact installer from a [prerelease](https://github.com/chihosin/labdock/releases).
+Install from the [LabDock website](https://labdock.chihosin.ink/).
+The default command requires a published stable release. Before the first
+release, use [Main](https://github.com/chihosin/labdock/releases/tag/main-builds)
+when available or a [local build](#local-build-on-linux-or-macos).
 
 ```sh
-curl -fsSL https://github.com/chihosin/labdock/releases/latest/download/install.sh | sh
+curl -fsSL https://labdock.chihosin.ink/install.sh | sh
 ```
 
 On **macOS and Linux**, run this as your own user. Put `~/.local/bin`
@@ -29,8 +30,12 @@ labdock update --check
 labdock update
 ```
 
-Only an explicit update contacts GitHub. The default follows stable
-releases and never downgrades. Use `labdock update --version 0.1.0-rc.1`
+New installs default to Stable. To try a development build, append
+`-s -- --channel main` or `-s -- --channel nightly` after `sh`. Main follows
+successful main builds. Nightly is built daily at 02:23 UTC+8. Switch with
+`labdock update --channel main`, `--channel nightly` or `--channel stable`.
+An explicit switch can downgrade. Plain `labdock update` follows the
+installed channel and never downgrades. Use `labdock update --version 0.1.0`
 to select a published tag, after checking state compatibility. A desktop
 host keeps running its old executable until you restart it when idle.
 The OpenWrt installer refuses to replace a busy owner. For automation,
@@ -396,6 +401,7 @@ live endpoint. The fixture service has no physical adapter or production listene
 
 ## Project documentation
 
+- [Bilingual website and interactive demo](docs/README.md)
 - [Architecture](engineering/architecture.md) and [wire protocol](engineering/protocol/physical.md)
 - [Installation and rollback](packaging/README.md) and [OpenWrt management](packaging/openwrt/README.md)
 - [Contributing and testing](CONTRIBUTING.md), [reporting issues privately](SECURITY.md) and [changes](CHANGELOG.md)

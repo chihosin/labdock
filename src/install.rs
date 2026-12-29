@@ -73,20 +73,6 @@ pub fn uninstall(json: bool) -> Result<()> {
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct Release {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<Asset>,
-}
-
-#[derive(Deserialize)]
-struct Asset {
-    name: String,
-    digest: Option<String>,
-}
-
 fn fetch(url: &str) -> Result<Vec<u8>> {
     let result = Command::new("curl")
         .args([
@@ -122,74 +108,191 @@ fn version(tag: &str) -> Result<Version> {
     Ok(v)
 }
 
-pub fn update(check: bool, requested: Option<&str>, json: bool) -> Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Channel {
+    Stable,
+    Main,
+    Nightly,
+}
+
+impl Channel {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Main => "main",
+            Self::Nightly => "nightly",
+        }
+    }
+
+    // The installed executable carries its channel, including on OpenWrt and rollback.
+    fn installed(version: &Version) -> Self {
+        let mut fields = version.pre.split('.');
+        let channel = match fields.next() {
+            Some("main") => Self::Main,
+            Some("nightly") => Self::Nightly,
+            _ => return Self::Stable,
+        };
+        for _ in 0..2 {
+            if fields.next().and_then(|p| p.parse::<u64>().ok()).is_none() {
+                return Self::Stable;
+            }
+        }
+        match (
+            fields.next().and_then(|p| p.strip_prefix('g')),
+            fields.next(),
+        ) {
+            (Some(sha), None) if sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                channel
+            }
+            _ => Self::Stable,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Index {
+    schema: u8,
+    version: String,
+    sha256: String,
+}
+
+struct Candidate {
+    version: Version,
+    url: String,
+    digest: String,
+}
+
+const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
+
+fn select(channel: Channel, requested: Option<&Version>, refresh: bool) -> Result<Candidate> {
+    let candidate = if channel == Channel::Stable {
+        let route = requested.map_or_else(
+            || "latest/download".to_owned(),
+            |v| format!("download/v{v}"),
+        );
+        let sums = String::from_utf8(fetch(&format!("{RELEASES}/{route}/SHA256SUMS"))?)?;
+        let mut source = None;
+        let mut digest = None;
+        for line in sums.lines() {
+            let (hash, name) = line.split_once("  ").ok_or("invalid SHA256SUMS")?;
+            if name == "install.sh" && digest.replace(hash).is_some() {
+                return Err("duplicate installer".into());
+            }
+            if let Some(value) = name
+                .strip_prefix("labdock-")
+                .and_then(|n| n.strip_suffix("-source.tar.gz"))
+                && source.replace(value).is_some()
+            {
+                return Err("duplicate source".into());
+            }
+        }
+        let target = version(source.ok_or("missing source release")?)?;
+        if requested.map_or(!target.pre.is_empty(), |v| v != &target) {
+            return Err("unexpected release version".into());
+        }
+        Candidate {
+            url: format!("{RELEASES}/download/v{target}/install.sh"),
+            version: target,
+            digest: digest.ok_or("missing installer digest")?.to_owned(),
+        }
+    } else {
+        let name = channel.name();
+        let suffix = if refresh {
+            format!("?refresh={}", uuid::Uuid::new_v4())
+        } else {
+            String::new()
+        };
+        let index: Index = serde_json::from_slice(&fetch(&format!(
+            "https://labdock.chihosin.ink/channels/{name}.json{suffix}"
+        ))?)?;
+        let target = version(&index.version)?;
+        if index.schema != 1
+            || target.to_string() != index.version
+            || Channel::installed(&target) != channel
+        {
+            return Err("unexpected development build".into());
+        }
+        Candidate {
+            url: format!("{RELEASES}/download/{name}-builds/v{target}-install.sh"),
+            version: target,
+            digest: index.sha256,
+        }
+    };
+    if candidate.digest.len() != 64 || !candidate.digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("invalid installer digest".into());
+    }
+    Ok(candidate)
+}
+
+pub fn update(
+    check: bool,
+    requested: Option<&str>,
+    channel: Option<Channel>,
+    json: bool,
+) -> Result<()> {
     let current = Version::parse(VERSION)?;
     let requested = requested.map(version).transpose()?;
-    let route = requested
-        .as_ref()
-        .map_or_else(|| "latest".to_owned(), |v| format!("tags/v{v}"));
-    let repo = env!("CARGO_PKG_REPOSITORY");
-    let api = repo
-        .strip_prefix("https://github.com/")
-        .ok_or("expected GitHub repository")?;
-    let release: Release = serde_json::from_slice(&fetch(&format!(
-        "https://api.github.com/repos/{api}/releases/{route}"
-    ))?)?;
-    let target = version(&release.tag_name)?;
-    if release.draft
-        || release.tag_name != format!("v{target}")
-        || match &requested {
-            None => release.prerelease || !target.pre.is_empty(),
-            Some(v) => *v != target,
-        }
-    {
-        return Err("unexpected GitHub release".into());
-    }
-    let available = if requested.is_some() {
-        target != current
+    let selected = if requested.is_some() {
+        Channel::Stable
     } else {
-        target > current
+        channel.unwrap_or_else(|| Channel::installed(&current))
     };
-    if check || !available {
+    let mut candidate = select(selected, requested.as_ref(), false)?;
+    let mut refreshed = false;
+    loop {
+        let target = &candidate.version;
+        let available = if requested.is_some() || channel.is_some() {
+            target != &current
+        } else {
+            target > &current
+        };
+        if check || !available {
+            if json {
+                println!(
+                    "{}",
+                    json!({"event":"update_check","current":VERSION,"target":target.to_string(),"available":available,"channel":selected.name()})
+                );
+            } else {
+                println!(
+                    "Installed {current}, selected {target}. {}",
+                    if available {
+                        "Update available."
+                    } else {
+                        "No change."
+                    }
+                );
+            }
+            return Ok(());
+        }
+        let arg = match Installation::current()? {
+            Installation::User => "--user",
+            Installation::OpenWrt => "--openwrt",
+        };
+        let script = match fetch(&candidate.url) {
+            Ok(data) => data,
+            Err(error) if selected != Channel::Stable && !refreshed => {
+                refreshed = true;
+                let next = select(selected, None, true)?;
+                if next.version <= candidate.version {
+                    return Err(error);
+                }
+                candidate = next;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if candidate.digest != hex(&Sha256::digest(&script)) {
+            return Err("installer checksum mismatch".into());
+        }
+        shell(std::str::from_utf8(&script)?, arg, json)?;
         if json {
             println!(
                 "{}",
-                json!({"event":"update_check","current":VERSION,"target":target.to_string(),"available":available})
-            );
-        } else {
-            println!(
-                "Installed {current}, selected {target}. {}",
-                if available {
-                    "Update available."
-                } else {
-                    "No change."
-                }
+                json!({"event":"updated","previous":VERSION,"version":target.to_string(),"channel":selected.name()})
             );
         }
         return Ok(());
     }
-    let arg = match Installation::current()? {
-        Installation::User => "--user",
-        Installation::OpenWrt => "--openwrt",
-    };
-    let digest = release
-        .assets
-        .iter()
-        .find(|a| a.name == "install.sh")
-        .and_then(|a| a.digest.as_deref())
-        .ok_or("missing installer digest")?;
-    let script = fetch(&format!("{repo}/releases/download/v{target}/install.sh"))?;
-    if digest != format!("sha256:{}", hex(&Sha256::digest(&script))) {
-        return Err("installer checksum mismatch".into());
-    }
-    shell(std::str::from_utf8(&script)?, arg, json)?;
-    if json {
-        println!(
-            "{}",
-            json!({"event":"updated","previous":VERSION,"version":target.to_string()})
-        );
-    }
-    Ok(())
 }
 
 #[derive(clap::Subcommand)]

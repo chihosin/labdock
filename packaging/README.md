@@ -6,7 +6,7 @@ Use a GitHub.com repository with Actions enabled and public release assets
 for anonymous curl installs. The **same command upgrades** a managed installation.
 
 ```sh
-curl -fsSL https://github.com/chihosin/labdock/releases/latest/download/install.sh | sh
+curl -fsSL https://labdock.chihosin.ink/install.sh | sh
 ```
 
 For a prerelease, an exact version or a rollback to a compatible build, use
@@ -19,7 +19,7 @@ curl -fsSL https://github.com/chihosin/labdock/releases/download/v1.2.3/install.
 
 The installer selects the OS and CPU automatically. It pins the asset URL
 to its own tag and checks the embedded SHA-256 before executing a binary or
-extracting a package. The initial script is trusted via GitHub HTTPS.
+extracting a package. The website bootstrap is trusted via HTTPS. It verifies the selected installer before running it.
 For separate verification, download the assets, check `SHA256SUMS` against
 a trusted copy, then run `sha256sum -c SHA256SUMS` (macOS uses
 `shasum -a 256 -c SHA256SUMS`). There is no independent release signature
@@ -35,33 +35,56 @@ for local builds. Use the **release asset** for downloads.
 ### CLI updates
 
 Run installation commands on the machine you intend to change. They
-reject remote selectors. `labdock update --check --json` reports `current`, `target` and `available`
-without executing an installer. `labdock update` selects the latest stable
-release. An explicit `--version` accepts a tag with or without its leading
-`v` and allows a downgrade. With `--check`, the same selector previews the
-change. A missing release, network failure or missing installer digest
-stops the update. The GitHub API may limit anonymous requests.
+reject remote selectors. `labdock update --check --json` reports `current`,
+`target`, `channel` and `available` without executing an installer.
 
-The CLI checks the SHA-256 of the tag-specific installer against the
-GitHub release metadata. The installer then checks the selected asset.
-Both depend on GitHub. For an independent review of an immutable release,
-use `gh release verify` and `gh release verify-asset` before running its
-installer. The direct curl command trusts the installer over HTTPS.
-For scripts, check the download before invoking the shell. Run this in
-a private temporary directory.
+```sh
+curl -fsSL https://labdock.chihosin.ink/install.sh | sh -s -- --channel main
+labdock update --channel nightly --check
+labdock update --channel nightly
+labdock update
+labdock update --channel stable
+```
+
+An explicit switch may downgrade. Plain updates follow the installed
+channel without downgrading. Development executables encode their channel,
+Actions run, attempt and full commit in the prerelease version. A rollback
+restores the corresponding channel. Use `--version` for a specific published
+version tag, including an RC. Version tags and channels are mutually exclusive.
+
+Stable resolves GitHub Latest via `SHA256SUMS` and pins the installer to
+the version in the source archive name. Main and Nightly use the website's
+`channels/main.json` and `channels/nightly.json`. Each pins a version and
+installer SHA-256. The installer verifies the selected platform asset.
+Clients need no GitHub API access or token. Checksums and scripts depend
+on the distribution hosts. For scripts, review the bootstrap before use.
 
 ```sh
 curl -qfsSL --proto '=https' --proto-redir '=https' -o install.sh \
-  https://github.com/chihosin/labdock/releases/latest/download/install.sh &&
+  https://labdock.chihosin.ink/install.sh &&
   sh install.sh
 ```
 
 ### Prepare a release
 
 Use the [workflow](../.github/workflows/release.yml) on a pull request,
-main or a manual run first. Inspect the release artifact. Configure tag
-protection and [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
-on the publishing repository before the first publication.
+main or a manual run first. Inspect the release artifact. Protect version tags against deletion and movement.
+The two rolling prereleases require mutable attachments. Do not apply
+repository-wide release immutability to these channels.
+
+A successful upstream main push publishes its tested artifacts under
+`main-builds`. Scheduled runs at 18:23 UTC and manual runs with `nightly`
+selected on main update `nightly-builds`. Neither becomes Latest. Every
+attachment uses the build tag as a filename prefix. Download the complete
+set for one build and strip that prefix before checking its SHA256SUMS.
+Pages switches the indexes after the publisher verifies all uploads.
+Only an exact public index match permits cleanup of older builds.
+If a deployment fails, rerun Pages on main with `publish` selected.
+An ordinary manual LabDock builds run only rehearses the release.
+
+Set Cargo.toml, Cargo.lock and CHANGELOG.md to the intended version.
+Review the candidate and its four native jobs before pushing the matching
+tag from main. Never use a development build identifier as a version tag.
 
 A push of a reviewed `vMAJOR.MINOR.PATCH` tag creates a **draft**.
 Suffixes such as `-rc.1` mark a prerelease. Four native jobs run the

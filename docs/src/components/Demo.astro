@@ -1,0 +1,19 @@
+---
+import Layout from "./Layout.astro";
+import Player from "./bench/Player.astro";
+import { localeRoot } from "../paths";
+const { zh = false } = Astro.props;
+const title = zh ? "ESP32-S3 远程实验台" : "ESP32-S3 remote bench";
+const description = zh ? "在浏览器里模拟连接、串口观察和双核快照。最后一步查询另一次烧录的回执。演示不会访问真实设备。" : "Pair a workstation, watch a UART and inspect both cores. The last scene checks a separate programming task. The simulation runs in your browser without accessing hardware.";
+---
+<Layout {zh} {title} {description}>
+  <div class="demo">
+    <h1 id="_top" tabindex="-1"><span>ESP32-S3</span>{zh ? " 远程实验台" : " remote bench"}</h1>
+    <p>{description}</p>
+  </div>
+  <Player {zh} full />
+  <div class="section-head">
+    <h2>{zh ? "没有开发板？" : "No hardware yet?"}</h2>
+    <a href={localeRoot(zh) + "/docs/start/#fixture"}>{zh ? "体验模拟主机" : "Try the synthetic host"} ↗</a>
+  </div>
+</Layout>

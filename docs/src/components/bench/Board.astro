@@ -1,0 +1,62 @@
+---
+const pins = Array.from({ length: 19 }, (_,i) => 8 + i * 11.7);
+const pads = Array.from({length: 11}, (_,i) => i*6.8);
+---
+<g transform="matrix(.872 .423 -.83 .45 443 223)" stroke-linejoin="round">
+  <path fill="#023445" stroke="#031621" stroke-width="4" d="M0 1 239 0 245 7V119L237 127H9L0 118Z"/>
+  <rect x="0" y="-3" width="241" height="121" rx="6" fill="url(#pcb)" stroke="#5bd7e1" stroke-width="2"/>
+  <path d="M2 111H239M6 13H227M220 13V102" stroke="#37bfd2" stroke-width="1.8"/>
+  {pads.map((_,i) => (
+    <path d={"M"+(30+i*5)+" 14v"+(16+i*4)+"l15 15H138m"+(i*4)+" 0v10"} fill="none" stroke="#47d0d0" stroke-width="1" opacity=".63"/>
+  ))}
+  <path d="M18 51H63L85 29H138M24 66H70L90 86H120" fill="none" stroke="#bbeada" opacity=".7" stroke-width="2"/>
+  {[-1,1].map(side => <g transform={"translate(0 " + (side>0?107:5)+")"}>
+    <rect x="3" y="-6" width="221" height="12" fill="#062836"/>
+    {pins.map(x =>
+      <g>
+        <rect x={x-4.8} y="-5" width="9.6" height="10" fill="#182f40" stroke="#698493" stroke-width="1"/>
+        <rect x={x-2.3} y="-2.5" width="4.8" height="5" fill="#bce6e1"/>
+        <path d={"M"+(x-2)+" -3h4"} stroke="#f1fffc" stroke-width="1.5"/>
+      </g>)}
+  </g>)}
+  <!-- ESP32 module, castellated pads, shield and printed antenna -->
+  <rect x="119" y="15" width="131" height="83" rx="2" fill="#103746" stroke="#001d2d" stroke-width="3"/>
+  <path d="M212 90V23H242V36H220V48H242V60H220V72H242V85H226" fill="none" stroke="#cdf5ed" stroke-width="4"/>
+  {pads.map(y =>
+    <g fill="#c9e2e6">
+      <rect x="115" y={21+y} width="8" height="4"/>
+      <rect x={128+y} y="12" width="4" height="8"/>
+      <rect x={128+y} y="93" width="4" height="8"/>
+    </g>)}
+  <rect x="124" y="20" width="82" height="74" rx="3" fill="#6c92a1" stroke="#082233" stroke-width="2"/>
+  <rect x="121" y="17" width="81" height="72" rx="3" fill="url(#metal)" stroke="white" stroke-width="1"/>
+  <path d="M124 86V20H199" stroke="white" fill="none" stroke-width="1.7"/>
+  <g font-family="var(--sl-font-mono)" fill="#284251">
+    <text x="128" y="47" font-size="13" font-weight="bold">ESP32-S3</text>
+    <text x="129" y="59" font-size="7">WROOM-1</text>
+    <path d="M129 68h24m-24 4h18m-18 4h26" stroke="#728994" stroke-width="1.7"/>
+    <path d="M173 61h21m-21 4h21m-21 4h21m-21 4h21m-21 4h21" stroke="#455e6a" stroke-dasharray="3 2 5 2 2 2 3 1" stroke-width="3"/>
+  </g>
+  { [21, 78].map(y =>
+    <g transform={"translate(12 "+y+")"}>
+      <rect width="23" height="16" fill="url(#metal)" stroke="#001c2b" stroke-width="2"/>
+      <circle cx="11" cy="7" r="6" fill="#172a36" stroke="#5f7582"/>
+      <path d="M8 5h6" stroke="#9bb1b5"/>
+    </g>
+  )}
+  { [21, 80].map(y =>
+    [43,54,65,91,101].map((x,i) =>
+      <g transform={"translate("+x+" "+y+")"}>
+        <rect width="7" height={i===1?12:9} fill="#b3cacf"/>
+        <rect y="1.7" width="7" height={i===1?8:5} fill={i%2?"#98b5b9":"#112231"}/>
+      </g>
+    )
+  )}
+  <rect x="62" y="42" width="33" height="30" fill="#061a2d" stroke="#5e8090" stroke-width="1.5"/>
+  <path d="M65 40h28M65 74h28" stroke="#b9d9d4" stroke-width="7" stroke-dasharray="2 2"/>
+  <circle cx="68" cy="48" r="2.3" fill="#9eb7b9"/>
+  <rect x="44" y="46" width="10" height="10" fill="#45efd5" stroke="#d9faff"/>
+  <circle cx="49" cy="51" r="20" fill="url(#led)"/>
+  <path d="M-6 41H25L32 47V69H-6Z" fill="url(#metal)" stroke="#233d4a" stroke-width="2"/>
+  <path d="M-6 41V69M12 47V53M12 58V64" stroke="#163847" stroke-width="4"/>
+</g>

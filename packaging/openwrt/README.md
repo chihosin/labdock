@@ -30,7 +30,7 @@ persistent space for the new executable and an upgrade backup. Use the following
 command after the first stable LabDock release.
 
 ```sh
-curl -fsSL https://github.com/chihosin/labdock/releases/latest/download/install.sh | sh
+curl -fsSL https://labdock.chihosin.ink/install.sh | sh
 ```
 
 On a fresh host the script uses the interface address on port 48200.

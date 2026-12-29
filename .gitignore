@@ -42,3 +42,9 @@ window-labels.env
 /engineering/plans/active/preflight/
 /engineering/plans/active/rust-rewrite/
 /engineering/plans/active/public-release/
+
+# Astro documentation site
+/docs/.astro/
+/docs/node_modules/
+/docs/dist/
+/docs/public/notices.txt

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 40 40" role="img">
+  <title>LabDock</title>
+  <style>@media (prefers-color-scheme:dark) { .shadow {stroke:#FFA064} }</style>
+  <g>
+    <path class="shadow" d="M8 1H30L38.5 9.5V20L35.5 23L38.5 26V38.5H11L1 28.5V8Z" fill="#191C22" stroke="#191C22" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M9 2.5H13V24.5H34.5V34.5H10L2.5 27V9Z" fill="#FF6A1A"/>
+    <path d="M16 2.5H29L34.5 8V16L29 21.5H16ZM22.25 8.25V15.75H28.25V8.25Z" fill="#FFDC36" fill-rule="evenodd"/>
+  </g>
+</svg>

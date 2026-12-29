@@ -1,0 +1,14 @@
+<span class="roll"><span><slot /></span></span>
+
+<style>
+  .roll { display: inline-grid; vertical-align: middle; line-height: 1.4; }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .roll { overflow: clip; white-space: nowrap; }
+    /* A shadow one line below the label avoids duplicating searchable text. */
+    .roll > span {
+      text-shadow: 0 1lh currentColor;
+      transition: translate 260ms var(--snap);
+    }
+    :global(:is(a, button, summary):hover) > .roll > span { translate: 0 -100%; }
+  }
+</style>

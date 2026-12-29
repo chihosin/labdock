@@ -1,0 +1,53 @@
+---
+import Terminal from "@lucide/astro/icons/terminal";
+import BookOpen from "@lucide/astro/icons/book-open";
+import Roll from "./Roll.astro";
+import Copy from "@lucide/astro/icons/copy";
+import { localeRoot } from "../paths";
+
+const { zh, stable } = Astro.props;
+const prefix = localeRoot(zh);
+const options = [
+  ...(stable ? [[zh ? "安装" : "Install", "curl -fsSL https://labdock.chihosin.ink/install.sh | sh", "/docs/start/#channels"]] : []),
+  [zh ? "模拟主机" : "Fixture", "labdock serve --fixture-only --bind 127.0.0.1:0 --no-tui", "/docs/start/#fixture"],
+  [zh ? "本机 USB" : "Local USB", "labdock discover", "/docs/host/#host"],
+  [zh ? "已配对" : "Profiles", "labdock hosts", "/docs/host/#profile"],
+];
+---
+<section class="quick" aria-label={zh ? "常用命令" : "CLI"}>
+  <div class="choices" role="group" aria-label={zh ? "选择命令" : "Choose command"}>
+    <strong><Terminal size={21}/>{zh ? "常用命令" : "CLI"}</strong>
+    {options.map(([name,cmd,url],i) => <button type="button" aria-pressed={i===0} data-cmd={cmd} data-guide={prefix+url}>{name}</button>)}
+  </div>
+  <div class="command">
+    <code aria-live="polite">{options[0][1]}</code>
+    <button type="button" class="copy" aria-label={zh ? "复制命令" : "Copy command"}><Copy size={17}/><span role="status"></span></button>
+    <a href={prefix+options[0][2]} aria-label={zh ? "使用说明" : "Guide"}><Roll>{zh ? "使用说明" : "Guide"}</Roll><BookOpen size={17} aria-hidden="true"/></a>
+  </div>
+</section>
+<script>
+  const quick = document.querySelector<HTMLElement>(".quick")!;
+  const options = quick.querySelectorAll<HTMLButtonElement>("[data-cmd]");
+  const code = quick.querySelector("code")!;
+  const guide = quick.querySelector("a")!;
+  const message = quick.querySelector(".copy span")!;
+  const zh = document.documentElement.lang === "zh-CN";
+  options.forEach(option => option.addEventListener("click", () => {
+    options.forEach(button => button.setAttribute("aria-pressed", String(button === option)));
+    code.textContent = option.dataset.cmd!;
+    guide.href = option.dataset.guide!;
+    message.textContent = "";
+  }));
+  let timer: number;
+  quick.querySelector(".copy")!.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent!);
+      message.textContent = zh ? "已复制" : "Copied";
+    } catch {
+      getSelection()?.selectAllChildren(code);
+      message.textContent = zh ? "请手动复制" : "Copy selection";
+    }
+    clearTimeout(timer);
+    timer = window.setTimeout(() => message.textContent = "", 2200);
+  });
+</script>

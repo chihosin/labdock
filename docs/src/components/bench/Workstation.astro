@@ -1,0 +1,61 @@
+---
+const keys = [14, 14, 13, 12, 8];
+---
+<g stroke="#031621" stroke-width="2.7" stroke-linejoin="round">
+  <!-- Pedestal, CRT shell and ventilation slots -->
+  <path fill="#3d7589" d="M48 256 204 189 246 211 246 233 90 302 48 280Z"/>
+  <path fill="#7aabba" d="M90 302V279L246 211V233Z"/>
+  <path fill="#b3deea" d="M48 256 203 188 246 211 90 279Z"/>
+  <path fill="url(#shell-side)" d="M45 109 210 39 260 64 260 216 94 289 44 264 29 230V127Z"/>
+  <path fill="url(#shell)" d="M45 109 210 39 260 64 93 136Z"/>
+  <path d="m55 108 155-65 45 22-162 68Z" fill="none" stroke="#e6fcff" stroke-width="2"/>
+  <path fill="#58869b" d="M29 127 70 148 89 137 45 109Z"/>
+  <path fill="#548092" d="M29 230 69 250 96 286 44 263Z"/>
+  <path fill="#9ecbda" d="M94 136 261 64 261 223 94 295 69 281 69 123Z"/>
+  <path d="M70 124 94 136 94 294 70 281" fill="#6695a6"/>
+  <path d="M75 130 90 138V290" stroke="#a4d4de" stroke-width="2" fill="none"/>
+  {Array.from({length:8},(_,i) => <path d={"M37 " + (148+i*8) + "l25 12"} stroke-width="4" stroke="#224354"/>)}
+  <g transform="matrix(1 -.43 0 1 94 136)">
+    <rect width="168" height="159" rx="4" fill="url(#shell)" />
+    <path d="M3 154V4H164" fill="none" stroke="white" opacity=".8"/>
+    <rect x="11" y="11" width="146" height="115" rx="8" fill="#558599" stroke="#244559"/>
+    <path d="M14 120 24 109 144 110 156 15V120Z" fill="#c1e3ea" stroke="none"/>
+    <rect x="18" y="18" width="132" height="100" rx="6" fill="url(#tube)" stroke-width="4"/>
+    <path d="M23 100V23H144L53 41Z" fill="var(--accent)" opacity=".06" stroke="none"/>
+    <g fill="#ffc28c" stroke="none" font-family="var(--sl-font-mono)" font-size="12" font-weight="bold">
+      <text x="28" y="42" fill="var(--paper)">$ labdock<tspan fill="var(--signal)">_</tspan></text>
+      <text data-screen x="28" y="61">HOST READY</text>
+      <g data-trace>
+        <path d="M28 76h20m5 0h31m-56 9h40m7 0h26m-73 9h13m5 0h34m6 0h14" fill="none" stroke="var(--accent)" stroke-width="3"/>
+        <path d="M28 103h31m5 0h7" stroke="#d88957" stroke-width="3"/>
+      </g>
+      <path data-wave d="M26 96h14V78h9v18h7V78h20v18h16V78h8v18h14V78h16v18h13" stroke="var(--signal)" stroke-width="2.3" fill="none" opacity="0"/>
+      <rect x="18" y="18" width="132" height="100" rx="6" fill="url(#scanlines)"/>
+      <text x="14" y="146" font-family="var(--display)" fill="#153849" font-size="12">LABDOCK</text>
+    </g>
+    <rect x="136" y="134" width="18" height="14" rx="2" fill="var(--signal)" stroke-width="2"/>
+    <path d="M138 137h14" stroke="var(--signal-light)"/>
+    <path d="M118 141h10" stroke="#105769" stroke-width="6"/>
+    <path d="M119 140h8" stroke="#ff944d" stroke-width="3"/>
+  </g>
+  <!-- Matching mechanical keyboard and mouse -->
+  <g transform="matrix(1 -.435 .85 .46 90 321)">
+    <path d="M-10 12 158 12 168 68 158 80 -10 80 -10 12" fill="#598092"/>
+    <path d="M0 0H168V68H0Z" fill="#abd5e1"/>
+    <path d="M0 68L-10 80" fill="none" stroke-width="2"/>
+    <g transform="translate(4 3)">
+      <rect width="157" height="63" rx="2" fill="#15394c"/>
+      {keys.map((n,i) => Array.from({length:n},(_,j) => (
+        <rect x={2+j*11+(i===4 && j>3?64:0)} y={2+i*12.2}
+          width={i===4 && j===3?73:j===n-1 && i!==4?152-j*11:9.7} height="10" rx="1" stroke-width="1.1"
+          fill={i===0 && j===0 || i===2 && j===12 ? "var(--signal)" : i===4 || j===0 ? "#7ca6ba" : "#ecfaff"}/>
+      )))}
+    </g>
+  </g>
+  <path d="M300 297C263 268 303 247 300 224S266 210 254 217" fill="none" stroke="#24526b" stroke-width="3"/>
+  <g transform="translate(306 303) rotate(-34)">
+    <rect x="-14" y="-12" width="30" height="42" rx="12" fill="#547992"/>
+    <rect x="-15" y="-15" width="28" height="40" rx="12" fill="url(#shell)" />
+    <path d="M-1-14V1M-14 2H13" stroke-width="1.6"/>
+  </g>
+</g>

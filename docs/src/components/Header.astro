@@ -1,0 +1,143 @@
+---
+import Roll from "./Roll.astro";
+import Action from "./Action.astro";
+import Search from "./Search.astro";
+import { Icon } from "@astrojs/starlight/components";
+import Terminal from "@lucide/astro/icons/terminal";
+import Bug from "@lucide/astro/icons/bug";
+import Cpu from "@lucide/astro/icons/cpu";
+import ScrollText from "@lucide/astro/icons/scroll-text";
+import ClipboardClock from "@lucide/astro/icons/clipboard-clock";
+import LayoutDashboard from "@lucide/astro/icons/layout-dashboard";
+import Menu from "@lucide/astro/icons/menu";
+import X from "@lucide/astro/icons/x";
+import { taskMenu, repository } from "../../content.config.mjs";
+import { pageLocation, root } from "../paths";
+
+const { zh, route: path, prefix, other } = pageLocation(Astro.url.pathname);
+const icons = { serial: Terminal, exchange: ScrollText, debug: Bug, firmware: Cpu, recovery: ClipboardClock, dashboard: LayoutDashboard };
+
+---
+
+<nav class="topbar" aria-label={zh ? "主导航" : "Main"}>
+  <a class="brand" href={prefix + "/"}>
+    <img src={root + "/logo-horizontal.svg"} alt="LabDock" width="348" height="60" />
+  </a>
+  <div class="desktop-nav">
+    <a href={prefix + "/docs/"} aria-current={path.includes("/docs/") ? "true" : undefined}><Roll>{zh ? "文档" : "Docs"}</Roll></a>
+    <details class="dropdown">
+      <summary><Roll>{zh ? "常用操作" : "Tasks"}</Roll><i></i></summary>
+      <div class="flyout">
+        {taskMenu.map(([slug, en, cn]) => {
+          const Glyph = icons[slug as keyof typeof icons];
+          return <a href={prefix + "/docs/" + slug + "/"}><Glyph size={19}/><Roll>{zh ? cn : en}</Roll><i class="pixel-arrow"></i></a>;
+        })}
+      </div>
+    </details>
+    <a href={prefix + "/demo/"} aria-current={path.includes("/demo/") ? "true" : undefined}><Roll>{zh ? "演示" : "Demo"}</Roll></a>
+    <a href={prefix + "/docs/cli/"}><Roll>CLI</Roll></a>
+  </div>
+  <div class="tools">
+    <Search zh={zh} prefix={prefix} />
+    <a href={other} id="switch-lang" lang={zh ? "en" : "zh-CN"} hreflang={zh ? "en" : "zh-CN"}><Roll>{zh ? "EN" : "中文"}</Roll></a>
+    <a class="git" href={repository} aria-label="GitHub"><Icon name="github" size="1rem" /><Roll>GitHub</Roll></a>
+    <Action href={prefix + "/docs/start/"} header>{zh ? "快速开始" : "Get started"}</Action>
+    <details class="compact dropdown">
+      <summary aria-label={zh ? "导航菜单" : "Navigation menu"}><Menu size={22} /><X size={22} /></summary>
+      <div class="flyout">
+        <a href={prefix + "/docs/"}><Roll>{zh ? "文档" : "Docs"}</Roll></a>
+        {taskMenu.map(([slug, en, cn]) => <a href={prefix + "/docs/" + slug + "/"}><Roll>{zh ? cn : en}</Roll></a>)}
+        <a href={prefix + "/docs/start/"}><Roll>{zh ? "快速开始" : "Get started"}</Roll></a>
+        <a href={prefix + "/demo/"}><Roll>{zh ? "演示" : "Demo"}</Roll></a>
+        <a href={prefix + "/docs/cli/"}><Roll>CLI</Roll></a>
+        <a href={repository}><Roll>GitHub</Roll></a>
+      </div>
+    </details>
+  </div>
+</nav>
+
+<script>
+  const page = document.querySelector<HTMLElement>(".page")!;
+  const header = page.querySelector<HTMLElement>("header.header")!;
+  const threshold = 6;
+  let anchor = window.scrollY;
+
+  function reveal() {
+    page.removeAttribute("data-nav-hidden");
+    anchor = Math.max(0, window.scrollY);
+  }
+
+  window.addEventListener("scroll", () => {
+    const y = Math.max(0, Math.min(window.scrollY, document.documentElement.scrollHeight - innerHeight));
+    if (y <= header.offsetHeight) {
+      reveal();
+    } else if (page.hasAttribute("data-nav-hidden")) {
+      anchor = Math.max(anchor, y);
+      if (anchor - y >= threshold) reveal();
+    } else {
+      anchor = Math.min(anchor, y);
+      if (y - anchor < threshold) return;
+      if (!page.querySelector(".topbar :focus-visible, .topbar [open], .sidebar-pane:popover-open, .sl-menu-button:focus-visible")) {
+        page.setAttribute("data-nav-hidden", "");
+      }
+      anchor = y;
+    }
+  }, { passive: true });
+
+  header.addEventListener("focusin", reveal);
+  page.querySelector(".sl-menu-button")?.addEventListener("focusin", reveal);
+  window.addEventListener("resize", reveal);
+
+  const link = document.querySelector<HTMLAnchorElement>("#switch-lang");
+  const sync = () => { if (link) link.hash = location.hash; };
+  sync();
+  window.addEventListener("hashchange", sync);
+
+  // Only move the contents. The hit areas stay fixed as the pointer crosses cells.
+  const canPull = matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+  for (const cell of header.querySelectorAll<HTMLElement>(".desktop-nav > a, .desktop-nav summary, .tools > a:not(.start), button[data-open-modal]")) {
+    cell.addEventListener("pointermove", event => {
+      if (!canPull.matches || event.pointerType !== "mouse") return;
+      const rect = cell.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width - .5;
+      const y = (event.clientY - rect.top) / rect.height - .5;
+      cell.style.setProperty("--pull", `${x * 12}px ${y * 8}px`);
+    });
+    cell.addEventListener("pointerleave", () => cell.style.removeProperty("--pull"));
+  }
+
+  const desktop = matchMedia("(min-width: 64rem)");
+  for (const menu of header.querySelectorAll<HTMLDetailsElement>(".topbar details")) {
+    const summary = menu.querySelector("summary")!;
+    desktop.addEventListener("change", () => { menu.open = false; });
+    if (menu.closest(".desktop-nav")) {
+      // The first click pins a hover preview. Touch and keyboard keep native disclosure behavior.
+      let preview = false;
+      menu.addEventListener("pointerenter", event => {
+        if (event.pointerType !== "mouse" || menu.open) return;
+        preview = true;
+        menu.open = true;
+      });
+      summary.addEventListener("click", event => {
+        if (preview && menu.open && event.detail) event.preventDefault();
+        preview = false;
+      });
+      menu.addEventListener("pointerleave", () => {
+        if (preview && !menu.querySelector(":focus-visible")) menu.open = false;
+        preview = false;
+      });
+    }
+    document.addEventListener("click", event => {
+      if (!menu.contains(event.target as Node)) menu.open = false;
+    });
+    menu.addEventListener("focusout", event => {
+      if (!menu.contains(event.relatedTarget as Node)) menu.open = false;
+    });
+    document.addEventListener("keydown", event => {
+      if (menu.open && event.key === "Escape") {
+        menu.open = false;
+        if (menu.matches(":focus-within")) summary.focus();
+      }
+    });
+  }
+</script>

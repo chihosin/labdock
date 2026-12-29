@@ -1,0 +1,145 @@
+/* Starlight supplies the native dialog and Pagefind supplies its form. */
+site-search dialog {
+  --bar: 3.75rem;
+  --close: 4.5rem;
+  --border: var(--rule) solid var(--ink);
+  --offset: clamp(1rem, 12dvh, 7rem);
+  width: min(40rem, 100% - 2rem);
+  height: max-content;
+  min-height: 0;
+  max-height: calc(100dvh - var(--offset) - 1.5rem);
+  margin: var(--offset) auto auto;
+  border: var(--border);
+  border-radius: 0;
+  box-shadow: .4rem .4rem var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.5 var(--sl-font);
+  letter-spacing: normal;
+  text-transform: none;
+  overscroll-behavior: contain;
+}
+site-search dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 55%, transparent);
+  backdrop-filter: blur(3px);
+}
+site-search .dialog-frame { padding: 0; min-width: 0; gap: 0; }
+site-search [data-close-modal] {
+  top: 0; right: 0; display: flex; justify-content: center; align-items: center;
+  width: var(--close); height: var(--bar);
+  border-left: var(--border); border-radius: 0;
+  color: var(--ink); background: var(--soft);
+  font: .9rem var(--display);
+}
+@media (hover: hover) and (pointer: fine) {
+  site-search [data-close-modal] { font-size: 0; }
+  site-search [data-close-modal]::before { content: "ESC"; font-size: .94rem; }
+}
+site-search [data-close-modal]:hover { background: var(--accent); }
+#starlight__search {
+  --pagefind-ui-text: var(--ink);
+  --pagefind-ui-font: var(--sl-font);
+  --pagefind-ui-border-radius: 0;
+  --sl-search-corners: 0;
+  --sl-search-result-spacing: 0;
+  --sl-search-result-pad-inline-start: 3rem;
+  --sl-search-result-pad-inline-end: 1rem;
+  --sl-search-page-icon-size: 1.4rem;
+  --sl-search-tree-diagram-size: 1.6rem;
+  --sl-search-cancel-space: var(--close);
+}
+site-search .pagefind-ui__form::before {
+  top: calc(var(--bar) / 2 - .69rem);
+  left: calc(var(--bar) / 2 - .69rem);
+  width: 1.38rem; height: 1.38rem;
+  background: var(--ink);
+}
+site-search .pagefind-ui__search-input {
+  height: var(--bar); padding-left: calc(var(--bar) + 1rem);
+  border: none; background: linear-gradient(to right,
+    var(--accent) calc(var(--bar) - var(--rule)), var(--ink) 0 var(--bar), white 0);
+  font: 550 1.125rem var(--sl-font);
+  caret-color: var(--brand);
+}
+site-search .pagefind-ui__search-input::placeholder { color: var(--brand); opacity: 1; }
+site-search .pagefind-ui__search-input:focus {
+  outline: none;
+  box-shadow: inset 0 -3px var(--accent);
+}
+site-search .pagefind-ui__search-clear {
+  top: calc((var(--bar) - 2.75rem) / 2); width: 2.75rem; height: 2.75rem; font-size: 0;
+}
+site-search .pagefind-ui__search-clear:hover { background: var(--soft); }
+site-search .pagefind-ui__suppressed { visibility: hidden; }
+
+/* Keep the query in place while moving through long result lists. */
+site-search .pagefind-ui__drawer {
+  max-height: calc(100dvh - var(--offset) - var(--bar) - 2rem);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+site-search .pagefind-ui__results-area { margin: 0; min-width: 0; }
+site-search .search-caption, site-search .pagefind-ui__message {
+  display: flex; gap: .65rem; align-items: center;
+  margin: 0; padding: .65rem 1rem; height: auto; overflow-wrap: anywhere;
+  background: var(--soft); border-top: var(--border);
+  font: 600 .9rem/1.4 var(--sl-font);
+}
+site-search .search-caption {
+  font: .94rem/1.4 var(--display); letter-spacing: .035em; text-transform: uppercase;
+}
+site-search .search-caption:lang(zh) { font-weight: 650; }
+site-search .search-caption::before, site-search .pagefind-ui__message::before {
+  content: ""; flex: none; width: .75rem; height: .75rem;
+  background: var(--signal); border: var(--border);
+}
+.search-container:has(.pagefind-ui__drawer:not(.pagefind-ui__hidden)) .search-shortcuts { display: none; }
+.search-links {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 1px; background: var(--ink); border-top: 1px solid var(--ink);
+}
+.search-links a {
+  display: flex; align-items: center; gap: .8rem; padding: .9rem 1rem;
+  font: .96rem/1.5 var(--display); text-transform: uppercase;
+  background: var(--paper); color: var(--ink); text-decoration: none;
+}
+.search-links a:lang(zh) { font-weight: 620; }
+.search-links svg { color: var(--brand); pointer-events: none; }
+.search-links svg:last-child { margin-left: auto; }
+site-search .pagefind-ui__result-inner { min-width: 0; gap: 0; }
+site-search .pagefind-ui__result-inner > .pagefind-ui__result-title {
+  border-top: var(--border); padding-block: .7rem;
+}
+site-search .pagefind-ui__result-inner > .pagefind-ui__result-title::before,
+site-search .pagefind-ui__result-nested::before { background-color: var(--brand); }
+site-search .pagefind-ui__result-nested { border-top: 1px solid var(--line); }
+site-search .pagefind-ui__result-link { color: var(--ink); overflow-wrap: anywhere; }
+site-search .pagefind-ui__result-excerpt {
+  min-width: 0; font-size: .9rem; line-height: 1.45; color: var(--sub);
+}
+site-search mark { background: var(--signal); color: var(--ink); font-weight: 650; }
+site-search .pagefind-ui__button {
+  margin: 0; border: none; border-top: var(--border);
+  background: var(--soft); font: .94rem var(--display); text-transform: uppercase;
+}
+site-search :is(.search-links a, .pagefind-ui__result-inner > *, .pagefind-ui__button):is(:hover, :focus-within) {
+  background: var(--accent); outline: none;
+}
+site-search :is(button, .search-links a):focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+@media (prefers-reduced-motion: no-preference) {
+  site-search dialog[open] { animation: search-open 220ms var(--snap); }
+  @keyframes search-open { from { opacity: 0; translate: 0 -8px; } }
+  site-search :is(.search-links a, .pagefind-ui__result-inner > *, button) { transition: background-color 150ms; }
+  .search-links svg:last-child { transition: translate 200ms var(--snap); }
+  .search-links a:hover svg:last-child { translate: 2px -2px; }
+}
+@media (max-width: 36rem) {
+  site-search dialog { --bar: 3.25rem; --close: 3.65rem; --offset: 1rem; box-shadow: .25rem .25rem var(--ink); }
+  site-search .pagefind-ui__search-input { font-size: 1rem; padding-left: calc(var(--bar) + .6rem); }
+  /* Pagefind measures its clear button and writes an inline padding even after clearing. */
+  site-search .pagefind-ui__search-input:placeholder-shown { padding-right: .25rem !important; }
+  .search-links { grid-template-columns: 1fr; }
+  .search-links a { padding-block: .72rem; }
+}
+@media (forced-colors: active) {
+  site-search .pagefind-ui__search-input:focus { outline: 2px solid Highlight; outline-offset: -3px; }
+}

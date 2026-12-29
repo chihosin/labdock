@@ -1,0 +1,16 @@
+:root {
+  --ink: #191c22;
+  --paper: #fffaf2;
+  --accent: #ff6a1a;
+  --signal: #ffdc36;
+  --signal-light: #ffec88;
+  --signal-pale: #fff4b6;
+  --signal-shade: #ba8609;
+  --on-accent: var(--ink);
+  --soft: #ffeddc;
+  --line: #c19e80;
+  --sub: #362e2a;
+  --brand: #832b08;
+  --grid: #f0cfb2;
+  --dot: #cf9160;
+}

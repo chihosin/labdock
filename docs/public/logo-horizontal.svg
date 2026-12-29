@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="348" height="60" viewBox="0 0 232 40" role="img">
+  <title>LabDock</title>
+  <style>@media (prefers-color-scheme:dark) { .shadow {stroke:#FFA064} }</style>
+  <g>
+    <path class="shadow" d="M8 1H30L38.5 9.5V20L35.5 23L38.5 26V38.5H11L1 28.5V8Z" fill="#191C22" stroke="#191C22" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M9 2.5H13V24.5H34.5V34.5H10L2.5 27V9Z" fill="#FF6A1A"/>
+    <path d="M16 2.5H29L34.5 8V16L29 21.5H16ZM22.25 8.25V15.75H28.25V8.25Z" fill="#FFDC36" fill-rule="evenodd"/>
+  </g>
+  <g transform="translate(49 3.65) scale(1.975) skewX(-6)">
+    <path class="shadow" d="M-1.25-1.25H5.25L7 0.5V9.05H11.25V2.5L15-1.25H21L22.75 .5L24.5-1.25H34L36.25 1L38.5-1.25H47L50.5 2.25L54 -1.25H60L63.25 2L66.5 -1.25H81.25L82.5 0L83.75 -1.25H90.15L92 0.6L85.5 7.95L92.5 15.85L90.75 17.6H85.35L83 15.25L80.65 17.6H68.6L64.85 13.85L61.1 17.6H55.6L52.1 14.1L48.6 17.6H40.1L37.85 15.35L35.6 17.6H1.5L-1.25 14.85Z" fill="#191C22" stroke="#191C22" stroke-width=".7" stroke-linejoin="round"/>
+    <g fill="#FFFAF2" stroke="#FFFAF2" stroke-width=".28" stroke-linejoin="round" fill-rule="evenodd">
+      <path d="M0 0H4V10.3H11V14H0Z"/>
+      <path transform="translate(12.5)" d="M0 3L3 0H8L11 3V14H7V10H4V14H0ZM4 3.8V6.5H7V3.8Z"/>
+      <path transform="translate(25)" d="M0 0H8.5L11 2.5V5.5L9.5 7L11 8.5V11.5L8.5 14H0ZM4 3.25V5.5H7V3.25ZM4 8.5V10.75H7V8.5Z"/>
+    </g>
+    <g transform="translate(39 0)" fill="#FF6A1A" stroke="#FF6A1A" stroke-width=".28" stroke-linejoin="round" fill-rule="evenodd">
+      <path d="M0 0H7.5L11 3.5V10.5L7.5 14H0ZM4 3.8V10.2H7V3.8Z"/>
+      <path transform="translate(12.5)" d="M0 3L3 0H8L11 3V11L8 14H3L0 11ZM4 3.8V10.2H7V3.8Z"/>
+      <path transform="translate(25)" d="M0 3L3 0H11V3.7H4V10.3H11V14H3L0 11Z"/>
+      <path transform="translate(37.5)" d="M0 0H4V5L8.3 0H12.4L6.2 7L12.4 14H7.7L4 9.6V14H0Z"/>
+    </g>
+  </g>
+</svg>

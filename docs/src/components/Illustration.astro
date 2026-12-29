@@ -1,0 +1,172 @@
+---
+import Board from "./bench/Board.astro";
+interface Props { slug: string }
+const { slug } = Astro.props;
+const signals = [
+  "M0 0h63v24h18V0h18v24h36V0h54v24h18V0h18v24h18V0h22",
+  "M0 0h9v24h36V0h18v24h18V0h54v24h18V0h112",
+];
+---
+<svg viewBox="0 0 540 310" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+  {slug === "serial" &&
+    <g>
+      <rect class="shadow" x="54" y="43" width="410" height="210"/>
+      <rect fill="var(--ink)" x="48" y="37" width="410" height="210"/>
+      <rect x="48" y="37" width="410" height="36" fill="var(--accent)"/>
+      <path d="M63 48l8 7-8 7m11 0h10M392 61h11m15-11h10v10h-10zM438 50l10 10m0-10-10 10"/>
+      <text class="legend" x="99" y="61">UART / ESP32-S3</text>
+      <g transform="translate(124 90)">
+        {Array.from({length: 18}, (_,i) => <path d={"M"+i*18+" 0v111"} stroke="#393c43" stroke-width="1"/>)}
+        {signals.map((signal, i) =>
+          <g transform={"translate(0 "+i*58+")"}>
+            <path d="M0 15H315M0 39H315" stroke="#535962" stroke-width="1"/>
+            <text x="-55" y="33" fill={i ? "var(--signal)" : "var(--accent)"}>{i ? "TX" : "RX"}</text>
+            <path d={signal} transform="translate(7 15)" class="plot" pathLength="1" stroke={i ? "var(--signal)" : "var(--accent)"} stroke-width="3" />
+          </g>
+        )}
+        <path class="scanner" d="M278 0V111" stroke="white" stroke-dasharray="4 3"/>
+        <path d="M272 0h12l-6 8Z" fill="white" stroke="none"/>
+      </g>
+      <text x="70" y="230" fill="var(--paper)">115200 · 8N1</text>
+      <g class="callout">
+        <rect class="shadow" x="255" y="208" width="236" height="70"/>
+        <rect x="250" y="203" width="236" height="70" fill="white"/>
+        <path d="M250 238H486" stroke-width="1.25"/>
+        <path d="M265 213h21v14h-21zM269 217l4 3-4 3m7 0h5"/>
+        <path d="M264 255q12-15 24 0-12 15-24 0Z"/><circle cx="276" cy="255" r="3" fill="currentColor"/>
+        <text x="300" y="226">writer</text><text x="300" y="261">--watch</text>
+        <g stroke-width="1.3">
+          <rect x="394" y="209" width="78" height="22" fill="var(--signal)"/>
+          <rect x="394" y="244" width="78" height="22" fill="var(--accent)"/>
+        </g>
+        <text x="407" y="225" font-size="14">TX + RX</text><text x="425" y="260" font-size="14">RX</text>
+      </g>
+    </g>}
+  {slug === "debug" &&
+    <g>
+      <g transform="translate(-371 -284) scale(1.36) rotate(-13 500 300)" stroke="none">
+        <Board />
+      </g>
+      <g class="target">
+        <path d="M314 120V94H340M413 94H439V120M439 159V185H413M340 185H314V159" stroke-width="6"/>
+        <path d="M314 120V94H340M413 94H439V120M439 159V185H413M340 185H314V159" stroke="var(--signal)" stroke-width="3"/>
+      </g>
+      <path d="M313 176L261 228H200" stroke-width="5"/>
+      <path d="M313 176L261 228H200" class="plot" pathLength="1" stroke="var(--signal)"/>
+      <circle cx="313" cy="176" r="5" fill="var(--signal)"/>
+      <g transform="translate(32 112)">
+        <rect class="shadow" x="5" y="5" width="178" height="154"/>
+        <rect width="178" height="154" fill="white"/>
+        <rect width="178" height="34" fill="var(--accent)"/>
+        <path d="M12 10h14v14H12zm-3 3h3m-3 4h3m-3 4h3m14-8h3m-3 4h3m-3 4h3"/>
+        <text class="legend" x="39" y="23">JTAG / S3</text>
+        {[0,1].map(i =>
+          <g transform={"translate(0 "+(34+i*60)+")"}>
+            <path d="M0 0H178" stroke-width="1.25"/>
+            <text x="13" y="25">CPU {i}</text>
+            <g class="read" style={"--delay:"+(.7+i*.35)+"s"}>
+              <path d="M81 20h80" stroke-width="12" stroke="var(--brand)" stroke-dasharray={i?"4 2 9 2 5 3":"9 2 4 2 6 3"}/>
+              <path d="M13 40h148" stroke-width="9" stroke="#ffad74" stroke-dasharray={i?"5 3 12 2 7 3":"3 2 4 2 12 3"}/>
+            </g>
+          </g>
+        )}
+      </g>
+      <g class="callout">
+        <rect class="shadow" x="298" y="247" width="186" height="36"/>
+        <rect x="294" y="243" width="186" height="36" fill="var(--signal)"/>
+        <text x="310" y="267">dual-snapshot</text>
+      </g>
+    </g>}
+  {slug === "firmware" &&
+    <g>
+      <path d="M187 68V192M458 68V192M322 127V251" stroke-dasharray="4 4" stroke-width="1.3"/>
+      {[0,1,2].map(i =>
+        <g transform={"translate(322 "+(196-i*58)+")"}>
+          <g class="layer" style={"--offset:"+i*42+"px"}>
+            <path fill="var(--brand)" d="M-151 0L0-61 151 0V18L0 79-151 18Z"/>
+            <path fill="#62290f" d="M151 0L0 61V79L151 18Z"/>
+            <path d="M-138 15L-14 65M138 15L14 65" stroke="var(--signal)" stroke-dasharray="6 5" stroke-width="9"/>
+            <path fill={["#c8490d","var(--accent)","#ffab69"][i]} d="M-151 0L0-61 151 0 0 61Z"/>
+            <path d="M-126 0L0-51 126 0 0 51Z" stroke="#822d0b" stroke-width="1.2"/>
+            {i===2 && <g transform="matrix(1 .4 -1 .4 0 -44)">
+              <path d="M13 13H98M13 27H98M13 41H98M13 55H98M13 69H98M13 83H98M13 97H98" stroke="#b8450d" stroke-width="9" stroke-dasharray="4 4 8 3 2 4"/>
+            </g>}
+            {i===2 && <g stroke-linejoin="round">
+              <path d="M-54-3L-14 17 57-19" stroke-width="18"/>
+              <path d="M-54-3L-14 17 57-19" class="plot" pathLength="1" stroke="var(--signal)" stroke-width="10"/>
+            </g>}
+          </g>
+        </g>
+      )}
+      <g transform="translate(30 53)">
+        <path class="shadow" d="M4 4H107L140 37V148H4Z"/>
+        <path fill="white" d="M0 0H103L136 33V144H0Z"/>
+        <path fill="var(--accent)" d="M103 0V33H136Z"/>
+        <text class="legend" x="16" y="32">IMAGE</text>
+        {["0A 1C 42 9F", "78 D3 0F 14", "21 88 E5 32"].map((bytes,i) =>
+          <text x="15" y={63+i*24} font-size="16">{bytes}</text>)}
+        <path class="read" d="M16 128h102" stroke-width="6" stroke="var(--brand)" stroke-dasharray="9 3"/>
+      </g>
+      <g class="callout">
+        <rect class="shadow" x="59" y="230" width="202" height="42"/>
+        <rect x="54" y="225" width="202" height="42" fill="white"/>
+        <circle cx="78" cy="246" r="11" fill="var(--accent)"/><path d="M72 246l4 4 8-9"/>
+        <text x="101" y="252">JOB VERIFIED</text>
+      </g>
+    </g>}
+  {slug === "dashboard" &&
+    <g>
+      <rect class="shadow" x="52" y="40" width="406" height="207"/>
+      <rect x="46" y="34" width="406" height="207" fill="white"/>
+      <rect x="46" y="34" width="406" height="36" fill="var(--accent)"/>
+      <path d="M61 46h16v13H61zm6 0v12m0-6h10M385 58h11m15-11h10v10h-10zM431 47l10 10m0-10-10 10"/>
+      <text class="legend" x="90" y="58">LABDOCK / DASHBOARD</text>
+      <path d="M180 70V241M180 113H452M180 156H452M180 199H452" stroke-width="1.2"/>
+      {["Devices", "Tasks", "Log", "Clients"].map((tab,i) =>
+        <g transform={"translate(46 "+(70+i*43)+")"}>
+          {i===0 && <rect width="134" height="43" fill="var(--ink)"/>}
+          <text fill={i?"currentColor":"white"} x="11" y="27">{i+1} {tab}</text>
+        </g>
+      )}
+      <g transform="translate(181 71)">
+        <rect class="read" width="270" height="41" fill="var(--signal-pale)" stroke="none"/>
+        <path d="M22 40V107H45M22 64H45" stroke-width="1.4"/>
+        <path d="M15 19l7 7 7-7"/>
+        <text x="43" y="27">ESP32-S3</text>
+        <text x="61" y="70">UART</text><text x="61" y="113">JTAG</text>
+        {[21,64,107].map(y => <circle cx="246" cy={y} r="7" fill="var(--accent)"/>)}
+        <path class="pointer" d="M158 20v38l10-10 8 14 7-4-8-14h16Z" fill="white"/>
+      </g>
+      <g class="callout">
+        <rect class="shadow" x="246" y="210" width="251" height="64"/>
+        <rect x="241" y="205" width="251" height="64" fill="white"/>
+        <rect x="241" y="205" width="64" height="64" fill="var(--brand)"/>
+        <path d="M255 220h36v34h-36z" fill="url(#metal)"/>
+        <path d="M261 227h24v11h-24z" fill="currentColor"/>
+        <path d="M264 233h19" stroke="var(--signal)" stroke-width="6" stroke-dasharray="3 2"/>
+        <text x="321" y="232">USB / 1-2</text>
+        <text x="321" y="253" font-size="14" fill="var(--brand)">Serial + JTAG</text>
+      </g>
+    </g>}
+</svg>
+<style>
+  text { stroke: none; }
+  text:not([fill]) { fill: currentColor; }
+  text:not([font-size]) { font-size: 18px; }
+  .legend { font: bold 16px var(--sl-font); letter-spacing: .025em; }
+  .shadow { fill: currentColor; }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.specimen[data-visible]) .plot { animation: trace 1.1s ease-in-out both; }
+    :global(.specimen[data-visible]) .scanner { animation: scan 1.1s ease-in-out both; }
+    :global(.specimen[data-visible]) .target { animation: lock .7s var(--snap) both; transform-origin: 376px 140px; }
+    :global(.specimen[data-visible]) .read { animation: read .5s var(--delay,.55s) var(--snap) both; }
+    :global(.specimen[data-visible]) .layer { animation: lift 1.1s var(--snap) both; }
+    :global(.specimen[data-visible]) .pointer { animation: move .75s var(--snap) both; }
+    @keyframes trace { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+    @keyframes scan { from { translate: -271px 0; } }
+    @keyframes lock { from { scale: 1.6; opacity: 0; } }
+    @keyframes read { from { opacity: 0; } }
+    @keyframes lift { from { translate: 0 var(--offset); } }
+    @keyframes move { from { translate: 72px 103px; } }
+  }
+</style>

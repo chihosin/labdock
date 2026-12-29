@@ -12,7 +12,7 @@ import tomllib
 from pathlib import Path
 
 import probes
-from release import ARCHES, SYSTEMS, digest
+from release import ARCHES, ROLLING, SYSTEMS, digest
 
 
 def smoke(dist, tag):
@@ -109,18 +109,21 @@ def smoke(dist, tag):
 set -eu
 while [ "$1" != -o ]; do shift; done
 case "$3" in
-    https://github.com/*/releases/download/"$TAG"/*) ;;
+    https://github.com/*/releases/download/"$TAG"/"$PREFIX"*) ;;
     *) exit 1 ;;
 esac
-cp "$DIST/${3##*/}" "$2"
+asset=${3##*/}
+cp "$DIST/${asset#"$PREFIX"}" "$2"
 if [ -n "${CORRUPT:-}" ]; then echo corrupt >>"$2"; fi
 """)
         curl.chmod(0o755)
+        build = ROLLING.fullmatch(tag)
         env = os.environ | {
             "HOME": folder,
             "PATH": folder + os.pathsep + os.environ["PATH"],
             "DIST": str(dist.resolve()),
-            "TAG": tag,
+            "TAG": f"{build[1]}-builds" if build else tag,
+            "PREFIX": f"{tag}-" if build else "",
         }
         entry = tmp / ".local/bin/labdock"
         for _ in range(2):
