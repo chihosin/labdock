@@ -12,7 +12,7 @@ pub(crate) fn root() -> Option<PathBuf> {
     };
     absolute("XDG_STATE_HOME")
         .or_else(|| absolute("HOME").map(|h| h.join(".local/state")))
-        .map(|p| p.join("meshbus-labdock"))
+        .map(|p| p.join("labdock"))
 }
 
 pub(crate) fn write_private(dir: &Path, file: &str, bytes: &[u8]) -> Result<()> {

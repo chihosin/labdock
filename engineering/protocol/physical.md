@@ -402,7 +402,7 @@ regardless of this display limit.
 
 ### Task recovery across clients
 
-The default private directory is meshbus-labdock/receipts below absolute
+The default private directory is labdock/receipts below absolute
 XDG_STATE_HOME or HOME/.local/state. Use --receipts to override it.
 Keep the same directory for job and offline --archive queries. The CLI
 uses receipts.lock to serialize local receipt updates. It
@@ -1191,7 +1191,7 @@ See the [server](../../src/management.rs) and [client](../../src/management/clie
 1. On a fresh v1 connection send `op=pair` with a workstation name and
    32-byte Ed25519 public key array, or `op=auth` with the approved UUID.
    Authentication requires the registered source IP and key.
-2. Sign the exact UTF-8 string `meshbus/labdock/v1/{op}/{addr}/{nonce}` with the
+2. Sign the exact UTF-8 string `labdock/v1/{op}/{addr}/{nonce}` with the
    client key. Use the server socket address with port and the server's
    fresh UUID from `challenge`. Send the signature byte array in a v1
    frame. The server uses strict verification. Private keys stay local.

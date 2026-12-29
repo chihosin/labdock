@@ -55,9 +55,10 @@ def project_files(worktree):
         "src/main.rs",
         "LICENSE",
         "install.sh",
-        ".agents/skills/meshbus-labdock/SKILL.md",
+        ".agents/skills/labdock/SKILL.md",
+        ".agents/skills/labdock/agents/openai.yaml",
         *(
-            f".agents/skills/meshbus-labdock/{name}.md"
+            f".agents/skills/labdock/{name}.md"
             for name in ("serial", "flash", "recovery", "debug", "sharing")
         ),
         "packaging/openwrt/setup.sh",
@@ -101,7 +102,7 @@ def crates():
         )
         for row in graph.splitlines():
             name, version, *_ = row.split()
-            if name != "meshbus-labdock":
+            if name != "labdock":
                 selected.add((name, version.removeprefix("v")))
     lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
     checksums = {(p["name"], p["version"]): p.get("checksum") for p in lock["package"]}
@@ -156,6 +157,7 @@ def distribute(output, tag, worktree=False):
     notices = defaultdict(list)
     index = [
         "LabDock third-party notices",
+        "LabDock: Copyright (C) 2026 Chiho Sin; GPL-3.0-or-later. See LICENSE.",
         "The matching source archive contains the original .crate files under crates/.",
         "LabDock modifies probe-rs and probe-rs-espressif. See patches/ and packaging/probes.py.",
         "This includes serialport under MPL-2.0 (https://mozilla.org/MPL/2.0/).",

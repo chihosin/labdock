@@ -13,7 +13,7 @@ class UserInstall(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory())) / "home dir"
         self.home.mkdir()
         self.entry = self.home / ".local/bin/labdock"
-        self.root = self.home / ".local/share/meshbus-labdock"
+        self.root = self.home / ".local/share/labdock"
         self.binary = self.home / "build"
 
     def install(self, *args, ok=True):
@@ -28,7 +28,7 @@ class UserInstall(unittest.TestCase):
         return p
 
     def test_upgrade_repeat_and_rollback(self):
-        state = self.home / ".local/state/meshbus-labdock/hosts.json"
+        state = self.home / ".local/state/labdock/hosts.json"
         state.parent.mkdir(parents=True)
         state.write_bytes(b"existing credentials")
         for version in ["a", "b", "b", "a"]:
@@ -77,7 +77,7 @@ class UserInstall(unittest.TestCase):
         old = other / "labdock"
         old.write_text("#!/bin/sh\necho old")
         old.chmod(0o755)
-        state = self.home / ".local/state/meshbus-labdock/hosts.json"
+        state = self.home / ".local/state/labdock/hosts.json"
         state.parent.mkdir(parents=True)
         state.write_text("paired")
         with patch.dict(

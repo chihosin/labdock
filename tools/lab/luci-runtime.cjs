@@ -9,10 +9,10 @@ const [resources, snapshot, theme] = process.argv.slice(2);
 const data = JSON.parse(readFileSync(snapshot));
 const groups = new Set(data.interfaces.map(row => row.group_id || row.id));
 assert(data.running && groups.size && !data.draining);
-const assets = new Map(['luci', 'rpc', 'ui', 'form', 'validation', 'uci', 'fs', 'cbi', 'view/meshbus/labdock']
+const assets = new Map(['luci', 'rpc', 'ui', 'form', 'validation', 'uci', 'fs', 'cbi', 'view/labdock']
     .map(name => ['/assets/' + name + '.js', readFileSync(join(resources, name + '.js'))]));
-assert(assets.get('/assets/view/meshbus/labdock.js').equals(
-    readFileSync('packaging/openwrt/luci/root/www/luci-static/resources/view/meshbus/labdock.js')));
+assert(assets.get('/assets/view/labdock.js').equals(
+    readFileSync('packaging/openwrt/luci/root/www/luci-static/resources/view/labdock.js')));
 
 async function exercise(browser, readonly, late) {
     const page = await browser.newPage({ serviceWorkers: 'block' });
@@ -25,7 +25,7 @@ async function exercise(browser, readonly, late) {
             const env = { scriptname:'/cgi-bin/luci', resource:'/assets', ubuspath:'/ubus',
                 nodespec:{satisfied:true, readonly}, sessionid:'0'.repeat(32) };
             // A cold view module can arrive after LuCI has started its poll loop.
-            const load = 'L.require("view.meshbus.labdock");';
+            const load = 'L.require("view.labdock");';
             const start = late ? 'document.addEventListener("luci-loaded", function(){' + load + '});' : load;
             const body = '<!doctype html><meta charset="utf-8"><div id="maincontent" class="container"><div id="view"></div></div>' +
                 '<script src="/assets/cbi.js"></script><script src="/assets/luci.js"></script>' +
@@ -37,7 +37,7 @@ async function exercise(browser, readonly, late) {
         if (request.method() !== 'POST') return route.abort();
         const reply = msg => {
             let value = {};
-            if (msg.params?.[1] === 'meshbus.labdock') {
+            if (msg.params?.[1] === 'labdock') {
                 if (msg.params[2] === 'clients') {
                     assert(!readonly);
                     value = {ok:true,revision:data.revision,clients:[

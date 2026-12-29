@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Chiho Sin
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Install the combined LabDock client and host.
 set -eu
 release_url=''
@@ -107,7 +109,7 @@ install_labdock() {
         [ "$mode" = release ] && [ "$os" = Linux ] && [ -f /etc/openwrt_release ] ||
             fail "use the GitHub Release installer on OpenWrt"
         [ "$(id -u)" = 0 ] || fail "OpenWrt service installation requires root"
-        tmp=$(mktemp -d /tmp/meshbus-labdock-install.XXXXXXXX)
+        tmp=$(mktemp -d /tmp/labdock-install.XXXXXXXX)
         trap 'rm -rf "$tmp"' EXIT
         trap 'exit 1' HUP INT TERM
         asset=labdock-openwrt-${artifact#linux-}
@@ -122,7 +124,7 @@ install_labdock() {
     [ -z "$bind_addr" ] || fail "--bind is for OpenWrt installation"
     case "${HOME:-}" in /*) ;; *) fail "set an absolute HOME" ;; esac
     bin=$HOME/.local/bin
-    root=$HOME/.local/share/meshbus-labdock
+    root=$HOME/.local/share/labdock
     [ ! -L "$root" ] && [ ! -L "$root/releases" ] || fail "unexpected link in $root"
     mkdir -p "$bin" "$root/releases"
     lock=$root/install.lock

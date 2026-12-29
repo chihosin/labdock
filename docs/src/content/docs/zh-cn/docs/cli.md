@@ -50,7 +50,7 @@ labdock --profile lab --json dashboard --once
 
 ## 本地文件 {#files}
 
-默认状态目录为 `$XDG_STATE_HOME/meshbus-labdock` 或 `~/.local/state/meshbus-labdock`。工作站在此保存 `hosts.json`、`runs-v1/` 和 `receipts/`。设备主机有自己的状态目录。不要公开凭据、串口记录和回执。
+默认状态目录为 `$XDG_STATE_HOME/labdock` 或 `~/.local/state/labdock`。工作站在此保存 `hosts.json`、`runs-v1/` 和 `receipts/`。设备主机有自己的状态目录。不要公开凭据、串口记录和回执。
 
 ## 核对已安装的客户端 {#help}
 

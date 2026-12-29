@@ -3,7 +3,7 @@
 LabDock provides a Rust CLI and server for UART, hardware debugging and
 verified programming over Tailscale. Use the same binary for a headless
 [OpenWrt service](packaging/openwrt/README.md), a Linux or macOS terminal
-host, and development clients. Agents use the [project Skill](.agents/skills/meshbus-labdock/SKILL.md).
+host, and development clients. Agents use the [project Skill](.agents/skills/labdock/SKILL.md).
 Scripts use `--json`. Run `labdock --help` for commands.
 
 ## Install or upgrade
@@ -47,8 +47,8 @@ checksums and recovery see the [release guide](packaging/README.md).
 labdock skill install
 ```
 
-This copies the [Skill](.agents/skills/meshbus-labdock/SKILL.md) from
-the installed binary into `~/.agents/skills/meshbus-labdock`. Repeat after
+This copies the [Skill](.agents/skills/labdock/SKILL.md) from
+the installed binary into `~/.agents/skills/labdock`. Repeat after
 a CLI upgrade to refresh it. Local edits block replacement or removal.
 The CLI installer leaves your agent configuration alone.
 
@@ -71,7 +71,7 @@ labdock --version
 ```
 
 The [installer](install.sh) links `~/.local/bin/labdock` to the selected
-release under `~/.local/share/meshbus-labdock/current`. One executable
+release under `~/.local/share/labdock/current`. One executable
 provides both the client and the server. Add `~/.local/bin` to PATH if
 needed. For verified prebuilt packages, upgrades and rollback see
 [installation](packaging/README.md#user-installation). The installer
@@ -140,7 +140,7 @@ in the selector apply when starting the selected interfaces. Stable IDs
 and hardware grants remain unchanged. The owner uses private
 `aliases.json` under `--state-dir`. Without explicit state or a grant
 directory, physical hosts with a TUI or required pairing use
-`$XDG_STATE_HOME/meshbus-labdock/host` or `~/.local/state/meshbus-labdock/host`.
+`$XDG_STATE_HOME/labdock/host` or `~/.local/state/labdock/host`.
 
 OpenWrt, Linux and macOS default to automatic USB serial publication.
 Start with no devices or attach more while running. Linux and OpenWrt
@@ -211,8 +211,8 @@ the saved credential. A different host cannot take over a profile name.
 `labdock --profile lab dashboard` for a single command, or `--endpoint`
 for an explicit address. `labdock unpair lab` forgets the local credential
 only. Revoke the old entry on the host before re-pairing a moved workstation.
-Each account keeps its own private `$XDG_STATE_HOME/meshbus-labdock/hosts.json`
-(default `~/.local/state/meshbus-labdock/hosts.json`, mode 0600).
+Each account keeps its own private `$XDG_STATE_HOME/labdock/hosts.json`
+(default `~/.local/state/labdock/hosts.json`, mode 0600).
 Keep private credentials out of logs and version control. The service
 stores public keys and client identities in `clients.json` in its private state directory.
 Remote connections always require approval. Use `--require-pairing` to
@@ -354,7 +354,7 @@ python -m esp_idf_monitor --port "$URL" --baud 115200 --target esp32c3 -d
 Prefer `labdock flash` for supported firmware. After accepting the upload,
 the device host programs and verifies the board even if the client disconnects.
 Track the task in Dashboard, the host TUI or LuCI and use `labdock job` to
-check the result. See the [programming workflow](.agents/skills/meshbus-labdock/SKILL.md#choose-one-authorized-operation).
+check the result. See the [programming workflow](.agents/skills/labdock/SKILL.md#choose-one-authorized-operation).
 
 Use `bridge serial` for compatibility with external tools. A bridge exposes
 a serial session and creates no flash task. LabDock never switches to a
@@ -373,7 +373,7 @@ discovery alone never authorizes programming or debug.
 
 If a client disconnects during a write, query the original task with its
 receipt. Never replay an uncertain submission. See the
-[recovery procedure](.agents/skills/meshbus-labdock/SKILL.md#recover-without-replay).
+[recovery procedure](.agents/skills/labdock/SKILL.md#recover-without-replay).
 
 ## Try the synthetic service
 
@@ -408,8 +408,10 @@ live endpoint. The fixture service has no physical adapter or production listene
 
 ## License
 
-Copyright © LabDock contributors. LabDock is distributed under the
+Copyright © 2026 Chiho Sin. All original LabDock code, documentation, tests,
+configuration and artwork are distributed under the
 [GNU GPL version 3 or any later version](LICENSE), without warranty.
 Each release includes third-party notices and a corresponding source
 archive with the original dependency sources. Third-party code retains
-its own notices and license terms.
+its own notices and license terms. Website components and fonts with their
+own licenses are listed in [the website notices](docs/NOTICE.txt).

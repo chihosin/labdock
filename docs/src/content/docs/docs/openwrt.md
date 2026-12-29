@@ -29,6 +29,6 @@ If USB is visible but the port is missing, check the kernel driver, `/sys/class/
 
 ## Maintain the service {#service}
 
-Keep `/etc/meshbus-labdock` across upgrades. The launcher reads `state/grants.json` there on startup. A default installation has no programming grants. `/tmp/meshbus-labdock-stage` holds temporary uploads and the admin socket.
+Keep `/etc/labdock` across upgrades. The launcher reads `state/grants.json` there on startup. A default installation has no programming grants. `/tmp/labdock-stage` holds temporary uploads and the admin socket.
 
 Before an upgrade, wait for leases and tasks to finish. [Resolve pending receipts](../recovery/) first. The installer refuses to replace a busy owner. After a restart, check the new instance ID and inventory from the workstation.

@@ -19,7 +19,7 @@ class Installation(unittest.TestCase):
             "PATH": str(self.home) + os.pathsep + os.environ["PATH"],
         }
         self.entry = self.home / ".local/bin/labdock"
-        self.skill = self.home / ".agents/skills/meshbus-labdock"
+        self.skill = self.home / ".agents/skills/labdock"
         self.curl = self.home / "curl"
         self.curl.write_text("""#!/bin/sh
 for url do :; done
@@ -155,7 +155,7 @@ esac
             ]:
                 self.assertEqual(
                     (self.skill / file).read_bytes(),
-                    (Path(".agents/skills/meshbus-labdock") / file).read_bytes(),
+                    (Path(".agents/skills/labdock") / file).read_bytes(),
                 )
         self.cli("skill", "uninstall")
         self.assertFalse(self.skill.exists())

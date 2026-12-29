@@ -4,8 +4,11 @@
 'require poll';
 'require ui';
 
+// SPDX-FileCopyrightText: 2026 Chiho Sin
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 function method(name, params) {
-    return rpc.declare({ object: 'meshbus.labdock', method: name, params: params, expect: { '': {} } });
+    return rpc.declare({ object: 'labdock', method: name, params: params, expect: { '': {} } });
 }
 var consoleCall = method('console', ['payload']);
 var statusCall = method('status', []);

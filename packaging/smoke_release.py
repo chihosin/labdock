@@ -38,18 +38,19 @@ def smoke(dist, tag):
         assert len(tar.getnames()) == len(set(tar.getnames()))
         for f in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
             assert read(f) == (dist / f).read_bytes()
-        assert (
-            tomllib.loads(read("Cargo.toml").decode())["package"]["license"]
-            == "GPL-3.0-or-later"
-        )
+        package = tomllib.loads(read("Cargo.toml").decode())["package"]
+        assert package["name"] == "labdock"
+        assert package["authors"] == ["Chiho Sin"]
+        assert package["license"] == "GPL-3.0-or-later"
         for f in (
             "build.rs",
             *probes.INPUTS,
             "src/main.rs",
             "packaging/openwrt/setup.sh",
-            ".agents/skills/meshbus-labdock/SKILL.md",
+            ".agents/skills/labdock/SKILL.md",
+            ".agents/skills/labdock/agents/openai.yaml",
             *(
-                f".agents/skills/meshbus-labdock/{name}.md"
+                f".agents/skills/labdock/{name}.md"
                 for name in ("serial", "flash", "recovery", "debug", "sharing")
             ),
             "rust/COPYRIGHT-library.html",
@@ -75,6 +76,7 @@ def smoke(dist, tag):
             }
             assert expected and expected.issubset(crates), dependency
         notices = read("THIRD-PARTY-NOTICES.txt")
+        assert b"Copyright (C) 2026 Chiho Sin; GPL-3.0-or-later" in notices
         assert read("packaging/LICENSE-APACHE") in notices
         for name in crates:
             assert (Path(name).stem + "  ").encode() in notices
@@ -84,16 +86,16 @@ def smoke(dist, tag):
         with tarfile.open(dist / f"labdock-openwrt-{arch}.tar.gz") as tar:
             assert all(i.isfile() for i in tar)
             assert len(tar.getnames()) == 7
-            menu_path = "luci/usr/share/luci/menu.d/luci-app-meshbus-labdock.json"
+            menu_path = "luci/usr/share/luci/menu.d/luci-app-labdock.json"
             menu = json.load(tar.extractfile(menu_path))
-            route = menu["admin/services/meshbus-labdock"]
+            route = menu["admin/services/labdock"]
             assert route["title"] == "LabDock"
-            assert route["action"] == {"type": "view", "path": "meshbus/labdock"}
-            assert route["depends"]["acl"] == ["luci-app-meshbus-labdock"]
+            assert route["action"] == {"type": "view", "path": "labdock"}
+            assert route["depends"]["acl"] == ["luci-app-labdock"]
             assert tar.getmember(
-                "luci/www/luci-static/resources/view/meshbus/labdock.js"
+                "luci/www/luci-static/resources/view/labdock.js"
             )
-            assert tar.getmember("luci/usr/libexec/rpcd/meshbus.labdock")
+            assert tar.getmember("luci/usr/libexec/rpcd/labdock")
             assert hashlib.sha256(
                 tar.extractfile("labdock").read()
             ).hexdigest() == digest(dist / f"labdock-linux-{arch}")

@@ -14,7 +14,7 @@ mkdirSync(join(root,'state'),{mode:0o700});
 mkdirSync(scratch,{mode:0o700});
 const assets = new Map(['luci','rpc','ui','form','validation','uci','fs','cbi'].map(name =>
     ['/assets/'+name+'.js', readFileSync(join(resources,name+'.js'))]));
-assets.set('/assets/view/meshbus/labdock.js', readFileSync('packaging/openwrt/luci/root/www/luci-static/resources/view/meshbus/labdock.js'));
+assets.set('/assets/view/labdock.js', readFileSync('packaging/openwrt/luci/root/www/luci-static/resources/view/labdock.js'));
 
 function rpc(method, args) {
     assert(['status','console'].includes(method));
@@ -33,13 +33,13 @@ async function exercise(browser) {
                 nodespec:{satisfied:true,readonly:false},sessionid:'0'.repeat(32)};
             const body='<!doctype html><meta charset="utf-8"><div id="maincontent" class="container"><div id="view"></div></div>'+
                 '<script src="/assets/cbi.js"></script><script src="/assets/luci.js"></script>'+
-                '<script>window.L=new LuCI('+JSON.stringify(env)+');L.require("view.meshbus.labdock");</script>';
+                '<script>window.L=new LuCI('+JSON.stringify(env)+');L.require("view.labdock");</script>';
             return route.fulfill({contentType:'text/html',body});
         }
         if(assets.has(path))return route.fulfill({contentType:'text/javascript',body:assets.get(path)});
         if(request.method()!=='POST')return route.abort();
         const reply=msg=>{
-            const value=msg.params?.[1]==='meshbus.labdock'?rpc(msg.params[2],msg.params[3]):{};
+            const value=msg.params?.[1]==='labdock'?rpc(msg.params[2],msg.params[3]):{};
             if (loseAck && value.events) value.events = value.events.filter(e=>e.event!=='ack');
             return {jsonrpc:'2.0',id:msg.id,result:[0,value]};
         };

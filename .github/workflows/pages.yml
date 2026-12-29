@@ -5,6 +5,7 @@ on:
     paths: &paths
       - docs/**
       - README.md
+      - LICENSE
       - Cargo.toml
       - CHANGELOG.md
       - packaging/channels.py

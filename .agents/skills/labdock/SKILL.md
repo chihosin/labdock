@@ -1,7 +1,10 @@
 ---
-name: meshbus-labdock
+name: labdock
 description: Select published hardware, use an authorized UART or debugger, prepare firmware offline and recover LabDock receipts. For local USB work use the board workflow.
+license: GPL-3.0-or-later
 ---
+
+<!-- Copyright (C) 2026 Chiho Sin -->
 
 # LabDock
 

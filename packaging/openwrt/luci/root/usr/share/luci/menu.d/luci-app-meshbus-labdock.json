@@ -1,8 +1,0 @@
-{
-  "admin/services/meshbus-labdock": {
-    "title": "LabDock",
-    "order": 85,
-    "action": { "type": "view", "path": "meshbus/labdock" },
-    "depends": { "acl": [ "luci-app-meshbus-labdock" ] }
-  }
-}

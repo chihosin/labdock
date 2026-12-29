@@ -29,6 +29,6 @@ labdock discover
 
 ## 维护服务 {#service}
 
-升级时保留 `/etc/meshbus-labdock`。启动脚本会读取该目录里的 `state/grants.json`，默认安装不提供烧录授权。`/tmp/meshbus-labdock-stage` 用于暂存上传文件和放置管理套接字。
+升级时保留 `/etc/labdock`。启动脚本会读取该目录里的 `state/grants.json`，默认安装不提供烧录授权。`/tmp/labdock-stage` 用于暂存上传文件和放置管理套接字。
 
 升级前等待租约和任务结束，先[核对未确认的回执](../recovery/)。服务繁忙时安装器会拒绝替换。重启后从工作站检查新的实例 ID 和设备清单。

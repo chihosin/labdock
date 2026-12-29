@@ -1,20 +1,22 @@
 #!/bin/sh /etc/rc.common
+# SPDX-FileCopyrightText: 2026 Chiho Sin
+# SPDX-License-Identifier: GPL-3.0-or-later
 USE_PROCD=1
 START=99
 STOP=10
 
 start_service() {
-    local base=/etc/meshbus-labdock tmp=/tmp/meshbus-labdock-stage
+    local base=/etc/labdock tmp=/tmp/labdock-stage
     local bind server_name
     [ -d "$base/state" ] && [ ! -L "$base/state" ] || return 1
-    [ -x /usr/lib/meshbus-labdock/labdock ] || return 1
+    [ -x /usr/lib/labdock/labdock ] || return 1
     read -r bind < "$base/address" || return 1
     [ -n "$bind" ] || return 1
     if [ ! -d "$tmp" ]; then
         mkdir -m 700 "$tmp" || return 1
     fi
     [ ! -L "$tmp" ] || return 1
-    set -- /usr/lib/meshbus-labdock/labdock serve --mode auto --no-tui --local-admin \
+    set -- /usr/lib/labdock/labdock serve --mode auto --no-tui --local-admin \
         --state-dir "$base/state" --staging-dir "$tmp" --staging-mib 16 \
         --wait-network --bind "$bind"
     if [ -e "$base/server-name" ]; then

@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { chromium } = require('playwright');
-const source = readFileSync('packaging/openwrt/luci/root/www/luci-static/resources/view/meshbus/labdock.js', 'utf8');
+const source = readFileSync('packaging/openwrt/luci/root/www/luci-static/resources/view/labdock.js', 'utf8');
 
 async function run(browser, write) {
     const page = await browser.newPage({ viewport: { width: 360, height: 740 } });

@@ -91,7 +91,7 @@ pub struct Auth {
     _socket: Arc<OwnedFd>,
 }
 fn proof(purpose: &str, addr: std::net::SocketAddr, nonce: Uuid) -> String {
-    format!("meshbus/labdock/v1/{purpose}/{addr}/{nonce}")
+    format!("labdock/v1/{purpose}/{addr}/{nonce}")
 }
 fn valid_name(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 64 && !s.chars().any(char::is_control)
@@ -357,6 +357,21 @@ async fn denied(stream: &mut TcpStream, code: &str) -> io::Result<Option<Auth>> 
 mod tests {
     use super::*;
     use tokio::{io::AsyncReadExt, net::TcpListener};
+
+    #[test]
+    fn signature_domain_is_labdock_v1() {
+        let addr = "127.0.0.1:48200".parse().unwrap();
+        let nonce = Uuid::nil();
+        assert_eq!(
+            proof("pair", addr, nonce),
+            "labdock/v1/pair/127.0.0.1:48200/00000000-0000-0000-0000-000000000000"
+        );
+        assert_eq!(
+            proof("auth", addr, nonce),
+            "labdock/v1/auth/127.0.0.1:48200/00000000-0000-0000-0000-000000000000"
+        );
+    }
+
     #[tokio::test]
     async fn expire_pending_and_disconnect_only_revoked_socket() {
         let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());

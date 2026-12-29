@@ -33,9 +33,10 @@ class Release(unittest.TestCase):
                 "src/main.rs",
                 "LICENSE",
                 "install.sh",
-                ".agents/skills/meshbus-labdock/SKILL.md",
+                ".agents/skills/labdock/SKILL.md",
+                ".agents/skills/labdock/agents/openai.yaml",
                 *(
-                    f".agents/skills/meshbus-labdock/{name}.md"
+                    f".agents/skills/labdock/{name}.md"
                     for name in ("serial", "flash", "recovery", "debug", "sharing")
                 ),
                 "packaging/openwrt/setup.sh",
@@ -137,7 +138,7 @@ class Release(unittest.TestCase):
                 with tarfile.open(out) as archive:
                     self.assertNotIn("luci/backup", archive.getnames())
                     self.assertEqual(len(archive.getnames()), 7)
-                rpc = tree / "luci/root/usr/libexec/rpcd/meshbus.labdock"
+                rpc = tree / "luci/root/usr/libexec/rpcd/labdock"
                 rpc.unlink()
                 rpc.symlink_to(local)
                 with self.assertRaisesRegex(ValueError, "linked"):
@@ -185,7 +186,7 @@ class OpenWrt(unittest.TestCase):
         self.tool("rpcd", ":")
         (self.tmp / "rpcd").rename(self.live / "etc/init.d/rpcd")
         self.tool(
-            "meshbus-labdock.init",
+            "labdock.init",
             """
 echo "$1" >>events
 if [ "$1" = start ]; then
@@ -227,8 +228,8 @@ echo '{}'
         template = template.replace("prefix=''", f"prefix='{self.live}'")
         (self.tmp / "setup.sh").write_text(template)
         (self.tmp / "luci").symlink_to(release.OPENWRT / "luci/root")
-        self.labdock = self.live / "usr/lib/meshbus-labdock/labdock"
-        self.base = self.live / "etc/meshbus-labdock"
+        self.labdock = self.live / "usr/lib/labdock/labdock"
+        self.base = self.live / "etc/labdock"
         self.events = self.tmp / "events"
 
     def install(self, *args, ok=True):
@@ -246,7 +247,7 @@ echo '{}'
         self.install()
         self.assertEqual(self.events.read_text(), "start\nenable\n")
         self.assertEqual((self.base / "address").read_text(), "100.64.0.8:48200\n")
-        self.assertTrue((self.live / "usr/libexec/rpcd/meshbus.labdock").is_file())
+        self.assertTrue((self.live / "usr/libexec/rpcd/labdock").is_file())
         self.assertEqual(
             (self.live / "usr/bin/labdock").resolve(), self.labdock.resolve()
         )
@@ -289,21 +290,21 @@ case "${3:-}" in */rollback.*/labdock) echo damaged >>"$3" ;; esac
 
     def test_stop_failure_blocks_rollback(self):
         self.install()
-        init = self.tmp / "meshbus-labdock.init"
+        init = self.tmp / "labdock.init"
         init.write_text("#!/bin/sh\nexit 1\n")
         self.install(ok=False)
         self.assertEqual(
-            (self.live / "etc/init.d/meshbus-labdock").read_bytes(), init.read_bytes()
+            (self.live / "etc/init.d/labdock").read_bytes(), init.read_bytes()
         )
         self.assertEqual(self.events.read_text().count("start\n"), 1)
 
     def test_changed_backup_never_restarted(self):
         self.install()
-        init = self.tmp / "meshbus-labdock.init"
+        init = self.tmp / "labdock.init"
         init.write_text(
             """#!/bin/sh
 if [ "$1" = start ]; then
-    file=$(find system/usr/lib/meshbus-labdock/rollback.* -name labdock)
+    file=$(find system/usr/lib/labdock/rollback.* -type f -path '*/usr/lib/labdock/labdock')
     echo damaged >>"$file"
     exit 1
 fi
@@ -318,7 +319,7 @@ fi
         entry = self.live / "usr/bin/labdock"
         entry.write_text("owned by another package")
         self.install()
-        self.assertFalse((self.live / "usr/libexec/rpcd/meshbus.labdock").exists())
+        self.assertFalse((self.live / "usr/libexec/rpcd/labdock").exists())
         self.assertEqual(entry.read_text(), "owned by another package")
 
     def test_refuse_unavailable_address(self):
@@ -330,8 +331,8 @@ fi
         (self.tmp / "fail-start").touch()
         self.install(ok=False)
         self.assertFalse(self.labdock.exists())
-        self.assertFalse((self.live / "etc/init.d/meshbus-labdock").exists())
-        self.assertFalse((self.live / "usr/libexec/rpcd/meshbus.labdock").exists())
+        self.assertFalse((self.live / "etc/init.d/labdock").exists())
+        self.assertFalse((self.live / "usr/libexec/rpcd/labdock").exists())
         self.assertFalse(self.base.exists())
         self.install()
         self.assertTrue(self.labdock.exists())
@@ -348,7 +349,7 @@ fi
         self.install("--uninstall")
         self.assertFalse(self.labdock.exists())
         self.assertFalse((self.live / "usr/bin/labdock").is_symlink())
-        self.assertFalse((self.live / "usr/libexec/rpcd/meshbus.labdock").exists())
+        self.assertFalse((self.live / "usr/libexec/rpcd/labdock").exists())
         self.install()
         self.assertEqual(saved.read_text(), "paired")
         self.assertEqual((self.base / "address").read_bytes(), addr)
@@ -390,7 +391,7 @@ fi
 
     def test_modified_ui_blocks_uninstall(self):
         self.install()
-        ui = self.live / "usr/libexec/rpcd/meshbus.labdock"
+        ui = self.live / "usr/libexec/rpcd/labdock"
         ui.write_text("local changes")
         self.install("--uninstall", ok=False)
         self.assertEqual(ui.read_text(), "local changes")

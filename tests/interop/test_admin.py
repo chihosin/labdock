@@ -174,7 +174,7 @@ class Admin(unittest.TestCase):
             initial = self.call()
             viewer = Terminal()
             args = ("--endpoint", self.address, "dashboard")
-            file = self.home / "meshbus-labdock/hosts.json"
+            file = self.home / "labdock/hosts.json"
             self.assertEqual(file.stat().st_mode & 0o777, 0o600)
             saved = file.read_text()
             bad = json.loads(saved)
@@ -310,7 +310,7 @@ class Admin(unittest.TestCase):
                     self.assertEqual(row["client_name"], client)
                     self.assertEqual(row["server_name"], expected)
                     # Simulate an installation predating the name metadata.
-                    path = self.home / "meshbus-labdock" / "hosts.json"
+                    path = self.home / "labdock" / "hosts.json"
                     data = json.loads(path.read_bytes())
                     for field in ("client_name", "server_name"):
                         data["hosts"][expected].pop(field)
@@ -356,7 +356,7 @@ class Admin(unittest.TestCase):
             try:
                 ready = json.loads(proc.stdout.readline())
                 self.assertEqual(ready["server_name"], socket.gethostname())
-                state = self.home / "meshbus-labdock/host"
+                state = self.home / "labdock/host"
                 self.assertTrue((state / "admin.sock").is_socket())
                 self.assertEqual(state.stat().st_mode & 0o777, 0o700)
             finally:
@@ -374,7 +374,7 @@ class Admin(unittest.TestCase):
 
         with self.host(paired=True):
             old = self.approve()
-            profile = self.home / "meshbus-labdock" / "hosts.json"
+            profile = self.home / "labdock" / "hosts.json"
             unchanged = profile.read_bytes()
             self.assertEqual(json.loads(pair(self.address).stdout)["id"], old)
             self.assertEqual(len(self.call("clients")["clients"]), 1)
@@ -660,11 +660,11 @@ class Admin(unittest.TestCase):
     def test_permissions(self):
         methods = json.loads(subprocess.check_output([BIN, "rpcd", "list"]))
         acl = json.loads(
-            (ROOT / "usr/share/rpcd/acl.d/luci-app-meshbus-labdock.json").read_text()
-        )["luci-app-meshbus-labdock"]
-        self.assertEqual(acl["read"], {"ubus": {"meshbus.labdock": ["status"]}})
+            (ROOT / "usr/share/rpcd/acl.d/luci-app-labdock.json").read_text()
+        )["luci-app-labdock"]
+        self.assertEqual(acl["read"], {"ubus": {"labdock": ["status"]}})
         self.assertEqual(
-            set(acl["write"]["ubus"]["meshbus.labdock"]), set(methods) - {"status"}
+            set(acl["write"]["ubus"]["labdock"]), set(methods) - {"status"}
         )
         self.assertEqual(
             set(methods),

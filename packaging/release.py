@@ -95,14 +95,14 @@ def openwrt_archive(binary, path):
     files = {
         "labdock": binary,
         "setup.sh": OPENWRT / "setup.sh",
-        "meshbus-labdock.init": OPENWRT / "meshbus-labdock.init",
+        "labdock.init": OPENWRT / "labdock.init",
     }
     luci = OPENWRT / "luci/root"
     for name in (
-        "usr/libexec/rpcd/meshbus.labdock",
-        "usr/share/luci/menu.d/luci-app-meshbus-labdock.json",
-        "usr/share/rpcd/acl.d/luci-app-meshbus-labdock.json",
-        "www/luci-static/resources/view/meshbus/labdock.js",
+        "usr/libexec/rpcd/labdock",
+        "usr/share/luci/menu.d/luci-app-labdock.json",
+        "usr/share/rpcd/acl.d/luci-app-labdock.json",
+        "www/luci-static/resources/view/labdock.js",
     ):
         files["luci/" + name] = luci / name
     if any(p.is_symlink() or not p.is_file() for p in files.values()):

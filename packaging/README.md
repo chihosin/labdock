@@ -173,13 +173,13 @@ macOS and Linux ARM64 directories. A mirror can also provide
 `macos-x86_64/labdock` and `linux-x86_64/labdock` with matching checksums.
 Use the release installer directly for flat GitHub assets.
 
-Each executable lives in `~/.local/share/meshbus-labdock/releases/<sha256>/labdock`.
+Each executable lives in `~/.local/share/labdock/releases/<sha256>/labdock`.
 The installer verifies the binary before atomically switching `current`.
 It refuses to overwrite an unrelated `~/.local/bin/labdock`. To roll back,
 rerun the installer with the prior verified bundle. Stop an idle service
 and launch it through the installed entry point to load the selected version.
 Profiles, credentials, host data and task receipts stay under
-`${XDG_STATE_HOME:-$HOME/.local/state}/meshbus-labdock` unless overridden.
+`${XDG_STATE_HOME:-$HOME/.local/state}/labdock` unless overridden.
 OpenWrt procd uses its existing system paths.
 
 ### Remove an installation

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Standardize the package, Skill, installation and state directories, OpenWrt
+  service, LuCI integration, and v1 signature domain on `labdock`.
+- Attribute original LabDock work to Chiho Sin under GPL-3.0-or-later and
+  retain the applicable third-party notices.
+
 ## v0.1.0
 
 Initial release for macOS, Linux and OpenWrt on arm64

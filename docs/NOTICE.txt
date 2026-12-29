@@ -1,7 +1,20 @@
+LabDock website
+Copyright (C) 2026 Chiho Sin
+SPDX-License-Identifier: GPL-3.0-or-later
+The project license is available at https://github.com/chihosin/labdock/blob/main/LICENSE.
+
+Third-party notices
+
 Parts of the site layout, navigation, display type, search translations,
 build configuration, output checks and Pages workflow are adapted from
 CopperToys (https://github.com/chihosin/coppertoys), formerly
 EasyEDA PowerToys. The original licenses follow.
+
+The checked-in `src/styles/display.woff2` identifies itself as CopperToys
+Display, copyright (c) 2026 Chiho Sin, under the MIT license below.
+The checked-in `src/styles/landing-sc.woff2` is a subset of Fusion Pixel,
+copyright (c) 2022 TakWolf, under SIL OFL 1.1. Its license is in
+`src/styles/LICENSE-fusion-pixel.txt` and in the generated website notices.
 
 MIT License
 

@@ -24,13 +24,13 @@ enum Installation {
 impl Installation {
     fn current() -> Result<Self> {
         let exe = env::current_exe()?.canonicalize()?;
-        if exe == Path::new("/usr/lib/meshbus-labdock/labdock")
+        if exe == Path::new("/usr/lib/labdock/labdock")
             && Path::new("/etc/openwrt_release").is_file()
         {
             return Ok(Self::OpenWrt);
         }
         let home = home()?;
-        let root = home.join(".local/share/meshbus-labdock");
+        let root = home.join(".local/share/labdock");
         let entry = home.join(".local/bin/labdock");
         if fs::read_link(&entry).ok() == Some(root.join("current/labdock"))
             && entry.canonicalize()? == exe
@@ -305,43 +305,43 @@ pub enum Skill {
 
 impl Skill {
     pub fn run(self, json: bool) -> Result<()> {
-        let path = home()?.join(".agents/skills/meshbus-labdock");
+        let path = home()?.join(".agents/skills/labdock");
         let agents = path.join("agents");
         let files = [
             (
                 &path,
                 "SKILL.md",
-                include_bytes!("../.agents/skills/meshbus-labdock/SKILL.md").as_slice(),
+                include_bytes!("../.agents/skills/labdock/SKILL.md").as_slice(),
             ),
             (
                 &agents,
                 "openai.yaml",
-                include_bytes!("../.agents/skills/meshbus-labdock/agents/openai.yaml").as_slice(),
+                include_bytes!("../.agents/skills/labdock/agents/openai.yaml").as_slice(),
             ),
             (
                 &path,
                 "serial.md",
-                include_bytes!("../.agents/skills/meshbus-labdock/serial.md").as_slice(),
+                include_bytes!("../.agents/skills/labdock/serial.md").as_slice(),
             ),
             (
                 &path,
                 "flash.md",
-                include_bytes!("../.agents/skills/meshbus-labdock/flash.md").as_slice(),
+                include_bytes!("../.agents/skills/labdock/flash.md").as_slice(),
             ),
             (
                 &path,
                 "recovery.md",
-                include_bytes!("../.agents/skills/meshbus-labdock/recovery.md").as_slice(),
+                include_bytes!("../.agents/skills/labdock/recovery.md").as_slice(),
             ),
             (
                 &path,
                 "debug.md",
-                include_bytes!("../.agents/skills/meshbus-labdock/debug.md").as_slice(),
+                include_bytes!("../.agents/skills/labdock/debug.md").as_slice(),
             ),
             (
                 &path,
                 "sharing.md",
-                include_bytes!("../.agents/skills/meshbus-labdock/sharing.md").as_slice(),
+                include_bytes!("../.agents/skills/labdock/sharing.md").as_slice(),
             ),
         ];
         let marker = path.join(".labdock");

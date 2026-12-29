@@ -50,7 +50,7 @@ labdock --profile lab --json dashboard --once
 
 ## Local files {#files}
 
-By default, state lives in `$XDG_STATE_HOME/meshbus-labdock` or `~/.local/state/meshbus-labdock`. The workstation keeps `hosts.json`, `runs-v1/` and `receipts/` there. The device host uses its own state directory. Keep credentials, transcripts and receipts private.
+By default, state lives in `$XDG_STATE_HOME/labdock` or `~/.local/state/labdock`. The workstation keeps `hosts.json`, `runs-v1/` and `receipts/` there. The device host uses its own state directory. Keep credentials, transcripts and receipts private.
 
 ## Check the installed client {#help}
 

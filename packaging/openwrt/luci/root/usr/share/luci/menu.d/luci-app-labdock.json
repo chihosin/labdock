@@ -1,0 +1,8 @@
+{
+  "admin/services/labdock": {
+    "title": "LabDock",
+    "order": 85,
+    "action": { "type": "view", "path": "labdock" },
+    "depends": { "acl": [ "luci-app-labdock" ] }
+  }
+}

@@ -20,8 +20,8 @@ use std::{
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-const SOCKET: &str = "/tmp/meshbus-labdock-stage/admin.sock";
-const INIT: &str = "/etc/init.d/meshbus-labdock";
+const SOCKET: &str = "/tmp/labdock-stage/admin.sock";
+const INIT: &str = "/etc/init.d/labdock";
 const TIMEOUT: Duration = Duration::from_secs(3);
 
 fn fail(code: &str) -> Value {
@@ -92,7 +92,7 @@ impl Adapter {
         };
         if method == "start" && self.socket == Path::new(SOCKET) {
             // The owner may already be waiting for its configured network.
-            if fs::File::open("/etc/meshbus-labdock/state/service.lock")?
+            if fs::File::open("/etc/labdock/state/service.lock")?
                 .try_lock()
                 .is_err()
             {

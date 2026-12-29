@@ -9,7 +9,7 @@ per-model or per-ID setup is required. The service can start without
 devices. Discovery, LuCI polling and remote listings leave TTYs closed.
 Only a serial request that obtains the exclusive lease can open a port.
 A shared JTAG session can keep an existing TTY open through detach.
-The launcher reads `/etc/meshbus-labdock/state/grants.json` when present.
+The launcher reads `/etc/labdock/state/grants.json` when present.
 Use an owner-only regular file in the private state directory. Changes
 take effect on an explicit drained restart. Automatic discovery never
 creates a grant. Keep requests, pending markers and receipts when
@@ -53,7 +53,7 @@ checks the backup and restored files against the original digests before
 restarting the previous version. A failed stop or verification requires
 manual recovery. Check service ownership before touching installed files.
 
-Each new `/usr/lib/meshbus-labdock/rollback.*` directory contains the previous
+Each new `/usr/lib/labdock/rollback.*` directory contains the previous
 program files and `SHA256SUMS`. Run `sha256sum -c SHA256SUMS` inside the
 selected directory before manual restoration. Compare against a trusted
 release or independent copy if integrity is uncertain. Retain a separate
@@ -74,7 +74,7 @@ Run `labdock uninstall` as root while the owner is online and idle.
 The command checks installed files against the receipt, drains the
 owner, stops and disables procd startup, removes the managed files
 and reloads rpcd when needed. Changed files block removal.
-It preserves `/etc/meshbus-labdock` and rollback copies. Run the release
+It preserves `/etc/labdock` and rollback copies. Run the release
 installer again to reuse the saved address and pairing. Confirm the
 listener, startup links and paired clients afterwards. If the installation
 is incomplete, inspect the service, receipt and backups before recovery.
@@ -86,31 +86,31 @@ is incomplete, inspect the service, receipt and backups before recovery.
    tmpfs capacity, other device owners and endpoint availability.
 2. Prepare a private staging directory. Copy the verified Linux
    binary for the host CPU as `labdock`, [install.sh](install.sh) and
-   [meshbus-labdock.init](meshbus-labdock.init). Supply the host's Tailscale
+   [labdock.init](labdock.init). Supply the host's Tailscale
    IPv4 and port in the newline-terminated `address` file. Check fresh
    `labdock discover` output against the expected physical inventory.
 3. Produce SHA256SUMS on the workstation over the four files, transfer
    over the verified channel and verify it independently on the router.
    Run `sh install.sh` from that directory. Existing installs are refused.
-4. Run `/etc/init.d/meshbus-labdock start`. [Pair the first client](#remote-terminal-management)
+4. Run `/etc/init.d/labdock start`. [Pair the first client](#remote-terminal-management)
    before disconnecting SSH. Check
    `labdock --endpoint "$ENDPOINT" --json dashboard --once` from the
    authorized workstation. Compare instance, interfaces, identities,
    admission state and capabilities. Inspect the actual PID and listening
    address. This firmware's init status can say running during a crash loop.
 5. Exercise drain and recovery only on an idle authorized test instance.
-   Enable startup with `/etc/init.d/meshbus-labdock enable` after success.
+   Enable startup with `/etc/init.d/labdock enable` after success.
    Verify the start and stop links. Remove only your own temporary files.
    A reboot requires an approved window and independent recovery access.
 
 The server advertises the router hostname by default. To override it,
-put one name on a single line in `/etc/meshbus-labdock/server-name` and
+put one name on a single line in `/etc/labdock/server-name` and
 restart the drained service through procd. Existing workstation profiles
 keep their names. Use `labdock pair "$HOST_IP" --name lab` to rename one.
 
-The init script runs the foreground binary from /usr/lib/meshbus-labdock.
-It retains configuration and locked state under /etc/meshbus-labdock.
-The private /tmp/meshbus-labdock-stage scratch path is disposable. The
+The init script runs the foreground binary from /usr/lib/labdock.
+It retains configuration and locked state under /etc/labdock.
+The private /tmp/labdock-stage scratch path is disposable. The
 16 MiB admission ceiling limits future approved uploads on this host.
 The default service has uploads disabled. No firmware bytes go to the
 overlay. Respawn is bounded to avoid indefinite rapid failures. Check
@@ -134,7 +134,7 @@ the init script. Verify the old and new hashes out of band and use
 
 ```sh
 sh switch.sh "$OLD_SHA" ./candidate "$NEW_SHA"
-/etc/init.d/meshbus-labdock start
+/etc/init.d/labdock start
 ```
 
 Recheck the listener, configuration, receipt state, new instance, paired
@@ -142,8 +142,8 @@ clients and startup links. For rollback drain and stop the new owner
 first. If startup failed, stop the supervisor and confirm the PID is absent.
 
 ```sh
-sh switch.sh "$NEW_SHA" "/usr/lib/meshbus-labdock/labdock-$OLD_SHA" "$OLD_SHA"
-/etc/init.d/meshbus-labdock start
+sh switch.sh "$NEW_SHA" "/usr/lib/labdock/labdock-$OLD_SHA" "$OLD_SHA"
+/etc/init.d/labdock start
 ```
 
 The helper retains the replaced executable by digest. Review free space
@@ -161,9 +161,9 @@ For initial setup without LuCI or recovery without a paired computer,
 run these commands as the owner over verified SSH while the client waits.
 
 ```sh
-sock=/tmp/meshbus-labdock-stage/admin.sock
-/usr/lib/meshbus-labdock/labdock clients --socket "$sock"
-/usr/lib/meshbus-labdock/labdock clients --socket "$sock" approve "$REQUEST_ID" --code "$CODE"
+sock=/tmp/labdock-stage/admin.sock
+/usr/lib/labdock/labdock clients --socket "$sock"
+/usr/lib/labdock/labdock clients --socket "$sock" approve "$REQUEST_ID" --code "$CODE"
 ```
 
 A headless Linux or macOS host with paired access uses `$STATE/admin.sock`
@@ -175,7 +175,7 @@ It does not reload procd arguments, the router or its network services.
 ## LuCI management
 
 Open **Services → LabDock** in the existing LuCI instance. The
-route is `/cgi-bin/luci/admin/services/meshbus-labdock`. Reauthenticate
+route is `/cgi-bin/luci/admin/services/labdock`. Reauthenticate
 after an ACL reload. The page uses the existing LuCI RPC transport.
 The daemon needs neither a browser nor a separate web server.
 
@@ -187,8 +187,8 @@ The daemon needs neither a browser nor a separate web server.
    RPC executable to 0755 and the menu, ACL and JS to 0644. Use root
    ownership. Keep existing directory permissions. Reload with
    `/etc/init.d/rpcd reload` in an authorized window. Verify with
-   `ubus -v list meshbus.labdock` and `ubus call meshbus.labdock status '{}'`.
-3. Grant the `luci-app-meshbus-labdock` group to intended users only.
+   `ubus -v list labdock` and `ubus call labdock status '{}'`.
+3. Grant the `luci-app-labdock` group to intended users only.
    Read permits status. Management needs read and write. Write permissions cover
    alias, publish, drain, stop, start, clients, client and console. Client lists
    include pending codes and require write access. No method accepts

@@ -11,7 +11,9 @@ After [installing the CLI](../start/#install), run this on the workstation under
 labdock skill install
 ```
 
-This copies [the instructions](https://github.com/chihosin/labdock/blob/main/.agents/skills/meshbus-labdock/SKILL.md) to `~/.agents/skills/meshbus-labdock`. Start a new session in a compatible client. Repeat the command after upgrading LabDock. Local changes block replacement or removal. `labdock skill uninstall` removes the Skill independently of the CLI.
+This copies [the instructions](https://github.com/chihosin/labdock/blob/main/.agents/skills/labdock/SKILL.md) to `~/.agents/skills/labdock`. Start a new session in a compatible client. Repeat the command after upgrading LabDock. Local changes block replacement or removal. `labdock skill uninstall` removes the Skill independently of the CLI.
+
+Use `$labdock` to invoke the Skill.
 
 ## Give the agent one task {#observe}
 

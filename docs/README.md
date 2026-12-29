@@ -14,7 +14,7 @@ npm run build
 npm run preview
 ```
 
-Use `npm run dev` to edit pages. To exercise search, serve the production build with `npm run preview`. Only `dist/` is intended for hosting. The build includes [attribution](NOTICE.txt) and font licenses in `notices.txt`.
+Use `npm run dev` to edit pages. To exercise search, serve the production build with `npm run preview`. Only `dist/` is intended for hosting. The build includes the [project license](../LICENSE), [attribution](NOTICE.txt) and font licenses in `notices.txt`.
 
 ## Verify the CLI examples
 

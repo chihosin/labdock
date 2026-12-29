@@ -17,7 +17,7 @@ class TaskClient(unittest.IsolatedAsyncioTestCase):
         self.home = Path(tmp.name)
         self.uid = str(uuid.uuid4())
         self.instance = str(uuid.uuid4())
-        self.path = self.home / "state/meshbus-labdock/receipts" / (self.uid + ".json")
+        self.path = self.home / "state/labdock/receipts" / (self.uid + ".json")
         self.row = {
             "id": "serial-r2",
             "identity": "physical",

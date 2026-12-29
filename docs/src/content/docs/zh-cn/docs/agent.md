@@ -11,7 +11,9 @@ description: 安装随 CLI 提供的 Skill，指定助手可用的主机和操�
 labdock skill install
 ```
 
-此命令把[操作指南](https://github.com/chihosin/labdock/blob/main/.agents/skills/meshbus-labdock/SKILL.md)复制到 `~/.agents/skills/meshbus-labdock`。在兼容客户端中新开会话。升级 LabDock 后再次运行安装命令即可刷新。有本地修改时程序会阻止覆盖或删除。`labdock skill uninstall` 可单独移除 Skill。
+此命令把[操作指南](https://github.com/chihosin/labdock/blob/main/.agents/skills/labdock/SKILL.md)复制到 `~/.agents/skills/labdock`。在兼容客户端中新开会话。升级 LabDock 后再次运行安装命令即可刷新。有本地修改时程序会阻止覆盖或删除。`labdock skill uninstall` 可单独移除 Skill。
+
+用 `$labdock` 调用 Skill。
 
 ## 指定一项任务 {#observe}
 

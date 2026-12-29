@@ -1,14 +1,16 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Chiho Sin
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Run inside the checked release archive. procd owns the service lifecycle.
 set -eu
 umask 077
 # Tests substitute a private root here. Never read it from the environment.
 prefix=''
-bin=$prefix/usr/lib/meshbus-labdock
-base=$prefix/etc/meshbus-labdock
-init=$prefix/etc/init.d/meshbus-labdock
+bin=$prefix/usr/lib/labdock
+base=$prefix/etc/labdock
+init=$prefix/etc/init.d/labdock
 rpc=$prefix/etc/init.d/rpcd
-lock=$prefix/tmp/meshbus-labdock-install.lock
+lock=$prefix/tmp/labdock-install.lock
 bind=${1:-}
 remove=0
 if [ "$bind" = --uninstall ]; then remove=1; bind=; fi
@@ -164,7 +166,7 @@ cleanup() {
 [ "$(id -u)" = 0 ] && [ -r "$prefix/lib/functions/procd.sh" ] || fail "run as root on OpenWrt with procd"
 command -v jsonfilter >/dev/null || fail "jsonfilter is required"
 if [ "$remove" = 0 ]; then
-    sh -n meshbus-labdock.init
+    sh -n labdock.init
     ./labdock --version
 fi
 mkdir "$lock" || fail "another install may be running ($lock)"
@@ -175,7 +177,7 @@ for path in "$base" "$bin" "$init" "$base/state" "$base/address" "$bin/labdock" 
 done
 if [ -d "$base/state" ] && [ -f "$base/address" ] && [ -s "$base/address" ]; then
     if [ ! -e "$init" ] && [ ! -e "$bin/labdock" ] && [ "$remove" = 0 ] &&
-        [ ! -e "$receipt" ] && [ ! -e "$prefix/tmp/meshbus-labdock-stage/admin.sock" ]; then
+        [ ! -e "$receipt" ] && [ ! -e "$prefix/tmp/labdock-stage/admin.sock" ]; then
         fresh=1
         reuse=1
     elif [ ! -x "$init" ] || [ ! -x "$bin/labdock" ]; then
@@ -200,11 +202,11 @@ printf '%s\n' "$bind" | awk -F '[.:]' '
 ip -4 addr show dev tailscale0 | awk -v addr="${bind%:*}" '$1=="inet" {split($2,a,"/");if(a[1]==addr)found=1} END{exit !found}' ||
     fail "listener address unavailable on tailscale0"
 
-files="labdock:$bin/labdock meshbus-labdock.init:$init"
+files="labdock:$bin/labdock labdock.init:$init"
 if [ -d "$prefix/www/luci-static" ] && [ -x "$rpc" ]; then
     luci=1
-    for file in /usr/libexec/rpcd/meshbus.labdock /usr/share/luci/menu.d/luci-app-meshbus-labdock.json \
-        /usr/share/rpcd/acl.d/luci-app-meshbus-labdock.json /www/luci-static/resources/view/meshbus/labdock.js; do
+    for file in /usr/libexec/rpcd/labdock /usr/share/luci/menu.d/luci-app-labdock.json \
+        /usr/share/rpcd/acl.d/luci-app-labdock.json /www/luci-static/resources/view/labdock.js; do
         files="$files luci$file:$prefix$file"
     done
 fi

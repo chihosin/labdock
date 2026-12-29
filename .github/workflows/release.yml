@@ -175,7 +175,7 @@ jobs:
             echo
             echo 'Use labdock update for future stable releases. Install the optional Skill with labdock skill install.'
             echo
-            echo "GPL-3.0-or-later. See LICENSE and THIRD-PARTY-NOTICES.txt. Matching source and dependencies are in labdock-${TAG#v}-source.tar.gz."
+            echo "Copyright (C) 2026 Chiho Sin. GPL-3.0-or-later. See LICENSE and THIRD-PARTY-NOTICES.txt. Matching source and dependencies are in labdock-${TAG#v}-source.tar.gz."
             echo "Source commit $GITHUB_SHA"
             echo "Check the release notes and compatibility in the [changelog]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md)."
           } > notes.md

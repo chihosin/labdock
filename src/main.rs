@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Chiho Sin
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 mod agent;
 mod bridge;
 mod console;
@@ -39,7 +42,7 @@ const VERSION: &str = match option_env!("LABDOCK_RELEASE_VERSION") {
 };
 
 #[derive(Parser)]
-#[command(name = "labdock", version = VERSION, about = "LabDock · Remote hardware access", after_help = "Copyright LabDock contributors. GPL-3.0-or-later, without warranty.
+#[command(name = "labdock", version = VERSION, about = "LabDock · Remote hardware access", after_help = "Copyright (C) 2026 Chiho Sin. GPL-3.0-or-later, without warranty.
 https://github.com/chihosin/labdock/blob/main/LICENSE")]
 struct Cli {
     #[arg(long)]

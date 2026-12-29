@@ -66,7 +66,7 @@ const prompts = [
     <div class="conversations">
       {prompts.map(({id,prompt,tool,reply,href},i) => (
         <div role="tabpanel" class="conversation" id={"prompt-"+id} aria-labelledby={"task-"+id} hidden={i!==0}>
-          <p class="question">{"$meshbus-labdock " + prompt}</p>
+          <p class="question">{"$labdock " + prompt}</p>
           <div class="source"><i aria-hidden="true"></i>{tool}</div>
           <p class="reply">{reply}</p>
           <div class="prompt-actions">

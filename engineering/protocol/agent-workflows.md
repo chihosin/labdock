@@ -2,7 +2,7 @@
 
 The unit of recovery is a run or a program task. A run records one CLI
 operation. A program task can outlive both that operation and its host
-instance. Preserve both identifiers. Use the [operator Skill](../../.agents/skills/meshbus-labdock/SKILL.md)
+instance. Preserve both identifiers. Use the [operator Skill](../../.agents/skills/labdock/SKILL.md)
 for command examples and the [physical protocol](physical.md) for the
 underlying lease and device rules.
 
