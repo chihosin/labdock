@@ -27,14 +27,34 @@ Inspect the local USB inventory on the router. The service automatically publish
 
 If USB is visible but the port is missing, check the kernel driver, `/sys/class/tty` and the device node. If discovery succeeds, check paused groups and the listener address. Avoid starting a second copy of `serve` on the router.
 
+<figure class="screenshot">
+  <a href="../../screenshots/luci-devices.webp" title="View full size">
+    <picture>
+      <source media="(max-width: 36rem)" srcset="../../screenshots/luci-devices-mobile.webp" width="852" height="1698">
+      <img src="../../screenshots/luci-devices.webp" width="2012" height="986" loading="lazy" alt="LuCI Devices tab with all five USB serial interfaces online, idle and checked for publication.">
+    </picture>
+  </a>
+  <figcaption>LuCI Devices (English translation). A check in the Publish column means paired clients can see the group. Idle means the port is free.</figcaption>
+</figure>
+
 ## Approve pairing over SSH or in LuCI {#luci}
 
 [Request pairing on the workstation](../host/#pair) and leave the request running. Check the source IP, computer name and pairing code before approving.
 
 - **SSH**. Without LuCI, the owner can inspect and approve requests through the [private admin socket](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#remote-terminal-management) at `/tmp/labdock-stage/admin.sock`.
-- **LuCI**. Sign in again and open **Services → LabDock → 客户端**. Viewing status requires read access. Approvals and console actions also need write access in `luci-app-labdock`.
+- **LuCI**. Sign in again and open **Services → LabDock → Clients** (客户端). Viewing status requires read access. Approvals and console actions also need write access in `luci-app-labdock`.
 
-Under **设备 → 控制台**, join an active session as an observer. **打开并监听** can open an idle port and reset the board. **申请输入** requests the writer role. Keep the tab active. The attachment expires after 12 seconds without polling.
+<figure class="screenshot">
+  <a href="../../screenshots/luci-clients.webp" title="View full size">
+    <picture>
+      <source media="(max-width: 36rem)" srcset="../../screenshots/luci-clients-mobile.webp" width="852" height="642">
+      <img src="../../screenshots/luci-clients.webp" width="2012" height="570" loading="lazy" alt="LuCI Clients tab listing Bench Mac as paired and showing the Revoke action.">
+    </picture>
+  </a>
+  <figcaption>LuCI Clients (English translation). After approval, check that the workstation shows Paired. The row shows the workstation’s address.</figcaption>
+</figure>
+
+Under **Devices → Console** (设备 → 控制台), join an active session as an observer. **Open and listen** (打开并监听) can open an idle port and reset the board. **Request input** (申请输入) asks for the writer role. Keep the tab active. The attachment expires after 12 seconds without polling.
 
 ## Maintain the service {#service}
 

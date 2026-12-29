@@ -9,6 +9,13 @@ LabDock links your workstation to the bench over Tailscale. Leave boards connect
 - **Device host.** Run `labdock serve` on Linux, macOS or an [OpenWrt router with USB](./openwrt/). The host manages USB interfaces and programming tasks.
 - **Monitoring.** Run [`labdock dashboard`](./dashboard/#inspect) in a paired terminal. If your agent supports mobile chat, ask the [agent on your workstation](./agent/#observe) for results from your phone.
 
+<figure class="screenshot">
+  <a href="../screenshots/dashboard.webp" title="View full size">
+    <img src="../screenshots/dashboard.webp" width="2144" height="1122" loading="lazy" alt="LabDock Dashboard with five online devices, a selected ESP serial interface, task history and the connection log.">
+  </a>
+  <figcaption>Dashboard on a paired workstation. All five devices are online and idle. Screenshots use example addresses, names and IDs.</figcaption>
+</figure>
+
 ## Choose a starting point {#start}
 
 | Your setup | First result to look for |

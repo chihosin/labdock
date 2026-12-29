@@ -11,6 +11,13 @@ description: 在终端仪表盘里查看 USB 设备组、控制发布范围、�
 labdock dashboard
 ```
 
+<figure class="screenshot">
+  <a href="../../../screenshots/dashboard.webp" title="查看原图">
+    <img src="../../../screenshots/dashboard.webp" width="2144" height="1122" loading="lazy" alt="LabDock 终端仪表盘显示 5 个在线设备、选中的 ESP 串口、任务历史和连接日志。">
+  </a>
+  <figcaption>用方向键选择设备。图中有 4 个同名设备，可对照右侧的接口 ID 和 USB tree 区分它们。</figcaption>
+</figure>
+
 | 按键 | 操作 |
 | --- | --- |
 | **1** 或 **D** | 聚焦设备列表。按 **/** 筛选，按**空格**展开设备组。 |

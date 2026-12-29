@@ -9,6 +9,13 @@ LabDock 通过 Tailscale 连接开发机与实验台。板卡留在原地，编�
 - **设备主机**运行 `labdock serve`，管理 USB 接口和烧录任务。可用 Linux 或 macOS 电脑，也可用[带 USB 的 OpenWrt 软路由](./openwrt/)。
 - **查看进展**时，在已配对的终端运行 [`labdock dashboard`](./dashboard/#inspect)。如果支持手机对话，还可以向[开发机上的 Agent](./agent/#observe) 询问结果。
 
+<figure class="screenshot">
+  <a href="../../screenshots/dashboard.webp" title="查看原图">
+    <img src="../../screenshots/dashboard.webp" width="2144" height="1122" loading="lazy" alt="LabDock 终端仪表盘显示 5 个在线设备、选中的 ESP 串口、任务历史和连接日志。">
+  </a>
+  <figcaption>工作站配对后，仪表盘显示 5 个设备都在线且空闲。截图中的地址、名称和 ID 均为示例值。</figcaption>
+</figure>
+
 ## 选择入门路径 {#start}
 
 | 你手边有什么 | 第一步要看到什么 |

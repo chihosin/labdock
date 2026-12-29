@@ -24,11 +24,12 @@ test("both guide collections match the sidebar", () => {
 });
 
 for (const [id] of pages) {
-  test(id + " has the same anchors, code samples and link destinations in both languages", () => {
+  test(id + " has the same anchors, code samples, links and screenshots in both languages", () => {
     const structure = text => ({
       anchors: text.match(/\{#[\w-]+\}/g),
       samples: text.match(/^```[\s\S]*?^```/gm),
       links: text.match(/\]\([^)]+\)/g),
+      screenshots: text.match(/screenshots\/[\w-]+\.webp/g),
     });
     const source = structure(readGuide(id));
     assert.ok(source.anchors?.length);

@@ -11,6 +11,16 @@ description: 从配对、设备发布、端口占用和命令回复定位问题�
 2. 在[配对时限](../host/#pair)内，在主机或 LuCI 核对请求。未获批准或配对码过期时，工作站无法完成新配对。
 3. 在工作站上对照 `labdock hosts` 和预期端点。主机配置名相近时，在子命令前显式指定 `--profile`。
 
+<figure class="screenshot">
+  <a href="../../../screenshots/luci-overview.webp" title="查看原图">
+    <picture>
+      <source media="(max-width: 36rem)" srcset="../../../screenshots/luci-overview-mobile.webp" width="852" height="636">
+      <img src="../../../screenshots/luci-overview.webp" width="2012" height="614" loading="lazy" alt="LuCI 概览显示服务正在运行，并列出监听地址、实例 ID 和 5 个已发布接口。">
+    </picture>
+  </a>
+  <figcaption>LuCI 概览（英文译图）。将 Endpoint 中的地址和端口与工作站的主机配置逐项核对。图中地址仅为示例。</figcaption>
+</figure>
+
 如果请求能到达主机，但配对或后续身份验证失败，先比较两端的 `labdock --version`。源码构建还要核对提交，因为不同提交可能使用同一版本号。客户端与主机必须使用相同的签名域 `labdock/v1`。确认实际运行的服务已加载匹配的程序，并检查双方使用的[状态目录](../cli/#files)。
 
 ## 接口缺失或繁忙 {#inventory}

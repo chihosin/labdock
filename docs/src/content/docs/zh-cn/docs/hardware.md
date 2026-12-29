@@ -15,6 +15,13 @@ labdock --json list
 2. 对照实际接线核对 `group_id` 和 `usb_path`。即使 `usb_functions` 同时显示 CDC、JTAG，也要分别找到对应的已发布接口。
 3. 查看 `id`、`capabilities`、`state`、`discovery_state`、`operation`、`console` 和 `pending`。UART 和烧录使用串口 ID，调试使用探针 ID。控制台即使无人输入，串口也可能仍被占用。
 
+<figure class="screenshot">
+  <a href="../../../screenshots/interface.webp" title="查看原图">
+    <img src="../../../screenshots/interface.webp" width="1694" height="492" loading="lazy" alt="Dashboard 接口详情显示 /dev/ttyACM0 位于集线器 1 的端口 2，设备提供 CDC 和 JTAG 功能。">
+  </a>
+  <figcaption>在仪表盘中选中接口后按 Enter。Functions 同时列出 CDC 和 JTAG，Type 显示本行对应的是串口（Serial）。</figcaption>
+</figure>
+
 使用别名时，包含离线项在内只能匹配一个接口。若 `identity_scope` 为 `attachment`，拔插后需要重新选择端口。调试和烧录要求 `strong_identity` 为真。即使能唯一识别转接器，也要单独确认所接的 MCU。
 
 ## 硬件支持范围 {#devices}

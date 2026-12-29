@@ -42,6 +42,11 @@ function inspect(node, page) {
   }
   if ("data-console" in attr) page.consoles++;
   if (attr["data-peer"]) page.peers.push([attr["data-peer"], attr["data-role"]]);
+  if (node.tagName === "source" && attr.srcset) {
+    for (const candidate of attr.srcset.split(",")) {
+      links.push([route, new URL(candidate.trim().split(/\s+/)[0], origin + mount + route)]);
+    }
+  }
   for (const url of [attr.href, attr.src, attr["data-guide"]]) {
     if (url !== undefined) links.push([route, new URL(url, origin + mount + route)]);
   }

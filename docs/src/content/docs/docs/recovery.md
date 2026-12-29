@@ -25,6 +25,13 @@ labdock --endpoint "$ENDPOINT" --json --summary job "$TASK_ID" --receipts "$RECE
 
 At the original endpoint, a physical host with `job_history` can confirm an earlier successful result against the local receipt. The client checks the prior instance and fingerprint. Dashboard history alone is a summary. If the host cannot confirm the task, preserve both sides of the record.
 
+<figure class="screenshot">
+  <a href="../../screenshots/task.webp" title="View full size">
+    <img src="../../screenshots/task.webp" width="1694" height="492" loading="lazy" alt="Task details from a previous instance show a successful nRF54L15 write and readback, with boot unconfirmed.">
+  </a>
+  <figcaption>In Dashboard, press 2, select a history row (↶) and press Enter. This task passed readback verification. The Boot field shows that startup still needs a separate check.</figcaption>
+</figure>
+
 For a trusted terminal result file or a private host journal, work on a **copy** of the receipt directory. `--archive` can update that copy. The endpoint identifies the original submission. This command reads local files offline.
 
 ```sh

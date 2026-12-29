@@ -15,6 +15,13 @@ labdock --json list
 2. Match `group_id` and `usb_path` to the expected connection. `usb_functions` can show CDC and JTAG together. Look for a separate published row for each operation.
 3. Read `id`, `capabilities`, `state`, `discovery_state`, `operation`, `console` and `pending`. Use the serial ID for UART and programming. Use the probe ID for debugging. A free console writer can coexist with an active serial lease.
 
+<figure class="screenshot">
+  <a href="../../screenshots/interface.webp" title="View full size">
+    <img src="../../screenshots/interface.webp" width="1694" height="492" loading="lazy" alt="Dashboard Inspector showing a serial interface at /dev/ttyACM0 on hub 1, port 2. The device advertises CDC and JTAG.">
+  </a>
+  <figcaption>Press Enter on a Dashboard row to inspect it. Functions lists both CDC and JTAG, but Type identifies the selected interface as Serial.</figcaption>
+</figure>
+
 An alias must resolve to one interface, including offline entries. When `identity_scope` is `attachment`, select the port again after unplugging it. Debugging and programming require `strong_identity`. Even a strongly identified adapter cannot identify the MCU wired to it.
 
 ## Hardware coverage {#devices}

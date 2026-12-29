@@ -45,6 +45,13 @@ labdock pair "$HOST_IP"
 labdock hosts
 ```
 
+<figure class="screenshot">
+  <a href="../../screenshots/hosts.webp" title="View full size">
+    <img src="../../screenshots/hosts.webp" width="1104" height="548" loading="lazy" alt="Output of labdock hosts with Bench Mac paired to Lab Hub and lab selected as the default profile.">
+  </a>
+  <figcaption>Use the local profile name (lab) with --profile. The host lists this computer under its client name (Bench Mac).</figcaption>
+</figure>
+
 The first paired host becomes the default. For a single command, replace `lab` with the saved profile name below. Check the endpoint and [inspect the USB group](../dashboard/#inspect).
 
 ```sh

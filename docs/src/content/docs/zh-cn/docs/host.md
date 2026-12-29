@@ -45,6 +45,13 @@ labdock pair "$HOST_IP"
 labdock hosts
 ```
 
+<figure class="screenshot">
+  <a href="../../../screenshots/hosts.webp" title="查看原图">
+    <img src="../../../screenshots/hosts.webp" width="1104" height="548" loading="lazy" alt="labdock hosts 输出显示 Bench Mac 已与 Lab Hub 配对，默认配置名为 lab。">
+  </a>
+  <figcaption>使用 --profile 时填写本地配置名（图中的 lab）。主机的客户端列表显示的是这台工作站的名称（Bench Mac）。</figcaption>
+</figure>
+
 首台配对成功的主机会成为默认主机。将下面的 `lab` 换成已保存的配置名，单次指定主机。核对地址后[检查 USB 设备组](../dashboard/#inspect)。
 
 ```sh

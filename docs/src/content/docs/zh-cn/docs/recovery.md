@@ -25,6 +25,13 @@ labdock --endpoint "$ENDPOINT" --json --summary job "$TASK_ID" --receipts "$RECE
 
 在原端点上，支持 `job_history` 的实机主机可以根据本地回执确认之前成功的任务。客户端会核对原实例和指纹。仪表盘历史只提供摘要。若主机无法确认，保留两端记录。
 
+<figure class="screenshot">
+  <a href="../../../screenshots/task.webp" title="查看原图">
+    <img src="../../../screenshots/task.webp" width="1694" height="492" loading="lazy" alt="上一实例的 nRF54L15 任务详情显示写入和回读校验成功，尚未确认启动。">
+  </a>
+  <figcaption>在仪表盘按 2，选中带 ↶ 的历史任务后按 Enter。图中回读校验已通过，Boot 一栏提示仍需单独检查启动状态。</figcaption>
+</figure>
+
 有可信的最终结果文件或私有主机日志时，先制作回执目录的**副本**。`--archive` 可能更新副本。下面的命令只离线读取本机文件，端点用来核对原提交的身份。
 
 ```sh

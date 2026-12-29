@@ -11,6 +11,13 @@ After [pairing](../host/#profile), run Dashboard on the workstation. Refreshing 
 labdock dashboard
 ```
 
+<figure class="screenshot">
+  <a href="../../screenshots/dashboard.webp" title="View full size">
+    <img src="../../screenshots/dashboard.webp" width="2144" height="1122" loading="lazy" alt="LabDock Dashboard with five online devices, a selected ESP serial interface, task history and the connection log.">
+  </a>
+  <figcaption>Use the arrow keys to select a device. Four entries share the same name here. Check the interface ID and USB tree on the right to tell them apart.</figcaption>
+</figure>
+
 | Key | Result |
 | --- | --- |
 | **1** or **D** | Focus devices. Press **/** to filter and **Space** to expand a group. |

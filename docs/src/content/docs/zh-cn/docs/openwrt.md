@@ -27,12 +27,32 @@ curl -fsSL https://labdock.chihosin.ink/install.sh | sh -s -- --openwrt
 
 如果有 USB 设备却没有串口，检查内核驱动、`/sys/class/tty` 和设备节点。如果本地能找到串口，再检查暂停的设备组和监听地址。请勿在路由器上重复启动 `serve`。
 
+<figure class="screenshot">
+  <a href="../../../screenshots/luci-devices.webp" title="查看原图">
+    <picture>
+      <source media="(max-width: 36rem)" srcset="../../../screenshots/luci-devices-mobile.webp" width="852" height="1698">
+      <img src="../../../screenshots/luci-devices.webp" width="2012" height="986" loading="lazy" alt="LuCI 设备页中的 5 个 USB 串口均在线、空闲，且已勾选发布。">
+    </picture>
+  </a>
+  <figcaption>LuCI 设备页（英文译图）。勾选 Publish 表示已向配对客户端发布该设备组，Idle 表示端口空闲。</figcaption>
+</figure>
+
 ## 通过 SSH 或 LuCI 批准配对 {#luci}
 
 [在工作站上发起配对](../host/#pair)，保持请求运行。核对来源地址、计算机名和配对码后再批准。
 
 - **SSH**。没有 LuCI 时，主机管理员可通过[私有管理套接字](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#remote-terminal-management) `/tmp/labdock-stage/admin.sock` 查看并批准请求。
 - **LuCI**。重新登录，打开**服务 → LabDock → 客户端**。查看状态需要读权限，审批和控制台操作还需要 `luci-app-labdock` 的写权限。
+
+<figure class="screenshot">
+  <a href="../../../screenshots/luci-clients.webp" title="查看原图">
+    <picture>
+      <source media="(max-width: 36rem)" srcset="../../../screenshots/luci-clients-mobile.webp" width="852" height="642">
+      <img src="../../../screenshots/luci-clients.webp" width="2012" height="570" loading="lazy" alt="LuCI 客户端页显示 Bench Mac 已配对，右侧提供撤销操作。">
+    </picture>
+  </a>
+  <figcaption>LuCI 客户端页（英文译图）。批准后检查工作站是否显示 Paired。此处列出的是工作站地址。</figcaption>
+</figure>
 
 在 LuCI 的**设备 → 控制台**中可旁观已有会话。**打开并监听**会打开空闲串口，可能使开发板复位。**申请输入**可请求输入权。保持标签页活跃，停止轮询 12 秒后连接会失效。
 

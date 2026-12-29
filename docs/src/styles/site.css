@@ -178,6 +178,18 @@
 .sl-markdown-content :is(h2,h3) { text-wrap: balance; line-height: 1.25; }
 .sl-markdown-content a { text-underline-offset: .2em; }
 .sl-markdown-content img { width: 100%; border: var(--rule) solid var(--ink); }
+.sl-markdown-content .screenshot { margin-inline: 0; font-size: .9rem; line-height: 1.55; }
+.screenshot a { display: block; cursor: zoom-in; }
+.screenshot a::after {
+  content: attr(title) " ↗";
+  float: right;
+  margin: .6rem 0 .25rem 1rem;
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.screenshot a:is(:hover, :focus-visible) img { border-color: var(--accent); }
+.screenshot figcaption { margin-top: .6rem; color: var(--sub); }
 .sl-markdown-content th { border-bottom: 1px solid var(--ink); }
 .sidebar-content .group-label .large, .right-sidebar h2 { font: 1rem var(--display); text-transform: uppercase; }
 .sidebar-content .group-label .large:lang(zh), .right-sidebar h2:lang(zh) { font-weight: 660; }
