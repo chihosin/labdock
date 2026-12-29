@@ -22,7 +22,7 @@ env:
 
 concurrency:
   group: labdock-release-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   prepare:
@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-26, target: aarch64-apple-darwin, asset: labdock-macos-arm64}
+          - {runner: macos-latest, target: aarch64-apple-darwin, asset: labdock-macos-arm64}
           - {runner: macos-15-intel, target: x86_64-apple-darwin, asset: labdock-macos-x86_64}
           - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, asset: labdock-linux-arm64}
           - {runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, asset: labdock-linux-x86_64}
@@ -60,13 +60,14 @@ jobs:
       TARGET: ${{ matrix.target }}
       ASSET: ${{ matrix.asset }}
       TAG: ${{ needs.prepare.outputs.tag }}
-      CARGO_BUILD_JOBS: '1'
+      CARGO_BUILD_JOBS: '2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Prepare native toolchain
         run: |
+          if [[ "$TARGET" == aarch64-apple-darwin ]]; then test "$(uname -m)" = arm64; fi
           rustup toolchain install "$RUST_VERSION" --profile minimal --target "$TARGET"
           echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
           echo "LABDOCK_RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"

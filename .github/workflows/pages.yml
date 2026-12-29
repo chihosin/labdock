@@ -33,13 +33,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  refresh:
+    # The Pages environment accepts deployments only from main, never a tag.
+    if: github.repository == 'chihosin/labdock' && github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Request a deployment from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f publish=true
+
   build:
     if: >-
-      github.event_name != 'workflow_run' ||
+      github.event_name != 'release' &&
+      (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.head_repository.full_name == github.repository &&
        github.event.workflow_run.path == '.github/workflows/release.yml' &&
        github.event.workflow_run.event != 'pull_request' &&
-       github.event.workflow_run.conclusion == 'success')
+       github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.checkout.outputs.commit }}
@@ -52,7 +65,6 @@ jobs:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'release' && 'refs/heads/main' || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -64,8 +76,8 @@ jobs:
       - name: Find the published stable version
         if: &publish >-
           github.repository == 'chihosin/labdock' &&
-          ((github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_run' || inputs.publish)) ||
-           (github.event_name == 'release' && !github.event.release.prerelease))
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_run' || inputs.publish)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
