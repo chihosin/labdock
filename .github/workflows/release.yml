@@ -42,6 +42,8 @@ jobs:
         run: |
           python3 packaging/channels.py identify >> "$GITHUB_OUTPUT"
           for file in install.sh docs/public/install.sh packaging/openwrt/*.sh packaging/openwrt/*.init; do sh -n "$file"; done
+          bash -n packaging/darwin/build.sh
+          sh -n packaging/darwin/cc.sh
           python3 -m unittest discover -s packaging
 
   build:
@@ -50,8 +52,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-latest, target: aarch64-apple-darwin, asset: labdock-macos-arm64}
-          - {runner: macos-15-intel, target: x86_64-apple-darwin, asset: labdock-macos-x86_64}
+          - {runner: ubuntu-24.04, target: aarch64-apple-darwin, asset: labdock-macos-arm64}
+          - {runner: ubuntu-24.04, target: x86_64-apple-darwin, asset: labdock-macos-x86_64}
           - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, asset: labdock-linux-arm64}
           - {runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, asset: labdock-linux-x86_64}
     runs-on: ${{ matrix.runner }}
@@ -65,19 +67,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Prepare native toolchain
+      - name: Prepare Rust toolchain and dependencies
         run: |
-          if [[ "$TARGET" == aarch64-apple-darwin ]]; then test "$(uname -m)" = arm64; fi
           rustup toolchain install "$RUST_VERSION" --profile minimal --target "$TARGET"
           echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
           echo "LABDOCK_RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
-      - name: Test and build
-        run: |
           python3 packaging/probes.py
-          cargo test --locked --target "$TARGET" -- --test-threads=1
+      - name: Test on Linux
+        if: endsWith(matrix.target, '-linux-musl')
+        run: cargo test --locked --target "$TARGET" -- --test-threads=1
+      - name: Build release executable
+        run: |
           export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/labdock"
-          cargo build --release --locked --target "$TARGET"
+          if [[ "$TARGET" == *-apple-darwin ]]; then
+            python3 -m pip install --target "$RUNNER_TEMP/tools" --no-deps --only-binary=:all: \
+              --require-hashes -r packaging/darwin/requirements.txt
+            PATH="$RUNNER_TEMP/tools/ziglang:$PATH" packaging/darwin/build.sh "$TARGET"
+          else
+            cargo build --release --locked --target "$TARGET"
+          fi
           cp "target/$TARGET/release/labdock" "$ASSET"
+          grep -aFq -- "$LABDOCK_RELEASE_VERSION" "$ASSET"
+      - name: Exercise Linux CLI and installer
+        if: endsWith(matrix.target, '-linux-musl')
+        run: |
           test "$(./"$ASSET" --version)" = "labdock $LABDOCK_RELEASE_VERSION"
           ./"$ASSET" pair --help
           ./"$ASSET" serve --help

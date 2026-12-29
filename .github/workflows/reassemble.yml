@@ -1,10 +1,10 @@
-name: Reassemble native artifacts
+name: Reassemble build artifacts
 
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: LabDock builds run with four successful native jobs
+        description: LabDock builds run with four successful build jobs
         required: true
         type: string
       tag:

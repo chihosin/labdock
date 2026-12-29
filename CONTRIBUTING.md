@@ -24,6 +24,11 @@ python3 -m unittest discover -s tools/lab
 python3 -m unittest discover -s tests/interop -p test_installation.py
 ```
 
+CI executes Linux tests and cross-compiles both macOS binaries on Ubuntu.
+For a quick [local Mac check](packaging/README.md#macos-builds-and-local-checks)
+of a trusted main or tag build, run `python3 packaging/check_macos.py RUN_ID`
+from the matching commit. Keep the printed digest with the test result.
+
 For the complete interop suite, add the Zephyr SDK GNU tool directories
 for `arm-zephyr-eabi`, `riscv64-zephyr-elf` and
 `xtensa-espressif_esp32s3_zephyr-elf` to PATH. The tests use GDB,

@@ -72,7 +72,7 @@ main or a manual run first. Inspect the release artifact. Protect version tags a
 The two rolling prereleases require mutable attachments. Do not apply
 repository-wide release immutability to these channels.
 
-A successful upstream main push publishes its tested artifacts under
+A successful upstream main push publishes its packaged artifacts under
 `main-builds`. Scheduled runs at 18:23 UTC and manual runs with `nightly`
 selected on main update `nightly-builds`. Neither becomes Latest. Every
 attachment uses the build tag as a filename prefix. Download the complete
@@ -83,12 +83,13 @@ If a deployment fails, rerun Pages on main with `publish` selected.
 An ordinary manual LabDock builds run only rehearses the release.
 
 Set Cargo.toml, Cargo.lock and CHANGELOG.md to the intended version.
-Review the candidate and its four native jobs before pushing the matching
+Review the candidate and its four build jobs before pushing the matching
 tag from main. Never use a development build identifier as a version tag.
 
 A push of a reviewed `vMAJOR.MINOR.PATCH` tag creates a **draft**.
-Suffixes such as `-rc.1` mark a prerelease. Four native jobs run the
-locked Rust tests and exercise the CLI. The package job checks the CPU
+Suffixes such as `-rc.1` mark a prerelease. Two Linux jobs run the locked Rust tests
+and exercise the CLI on ARM64 and x86_64. Two Linux jobs cross-compile
+macOS executables without running them. The package job checks the CPU
 and static Linux linkage, packages the same executables for OpenWrt,
 and tests installation with local downloads. Only the draft job for tag
 pushes can write releases. It checks the tag commit and all checksums.
@@ -97,6 +98,45 @@ Before publishing manually, inspect the notes, source, installer URLs,
 assets and `SHA256SUMS`. Ensure a prerelease stays out of Latest. Test
 the exact tag installer after publication. Select Latest only for the
 intended stable version. Never reuse a release tag.
+
+### macOS builds and local checks
+
+PRs, Main, Nightly and version tags use the same Ubuntu build matrix.
+The two Darwin jobs use Rust LLD, the pinned Zig wheel and
+[the project’s Darwin imports](darwin/). The text stubs list the system
+libraries and symbols LabDock imports. The C declarations cover the locked
+hidapi backend. The binaries use the real macOS frameworks at runtime.
+No Apple SDK or Mac runner is required by Actions.
+
+To reproduce a Darwin build on Linux, prepare the probe sources as described
+below, use the workflow's Rust toolchain and set the desired release version.
+
+```sh
+target=aarch64-apple-darwin  # or x86_64-apple-darwin
+rustup target add "$target"
+python3 -m pip install --target "$PWD/target/tools" --no-deps --only-binary=:all: \
+  --require-hashes -r packaging/darwin/requirements.txt
+PATH="$PWD/target/tools/ziglang:$PATH" packaging/darwin/build.sh "$target"
+```
+
+On a development Mac, check out the reviewed commit and use an authenticated
+GitHub CLI to check a trusted Main, Nightly, manual main or tag build.
+
+```sh
+python3 packaging/check_macos.py RUN_ID
+```
+
+The helper fetches only the Mac's architecture, checks the Actions archive
+digest, CPU, embedded version and ARM64 signature integrity, then runs CLI
+and installation checks in a temporary home. Record the reported run ID,
+commit, architecture and executable SHA-256. Compare that digest with the
+corresponding release checksum when checking a published build. Local checks
+do not block CI. The helper rejects PR and fork artifacts.
+
+When updating hidapi, review the imports and declarations. Run
+`cargo fetch --locked` and the packaging tests on a Mac with Xcode command
+line tools. The local test compares the HID object files built with the
+project declarations and the installed SDK for both CPUs.
 
 ### Corresponding source and notices
 
@@ -109,7 +149,7 @@ Use `--offline` to forbid downloading missing crates from crates.io.
 Use `--check` to compare the complete trees with the expected patched sources
 without downloading or replacing them. Edit patches, never generated files.
 
-After `cargo fetch --locked`, assemble the four native executables from
+After `cargo fetch --locked`, assemble the four executables from
 a clean checkout. Set `TAG` to the intended tag, including the leading v.
 For a private local rehearsal with untracked inputs add `--worktree`
 to the assembly command. Never use that switch in CI.
@@ -124,8 +164,8 @@ the locked build and installation scripts, both probe patches, the embedded Skil
 standard library notices and the original Cargo archives under `crates/`.
 The archive includes the unmodified MPL-2.0 serialport source.
 `THIRD-PARTY-NOTICES.txt` lists direct, transitive and build dependencies
-across all four targets and their native build hosts, including GNU/Linux
-for the static musl builds. It also includes the musl notice. The binary includes probe-rs and its
+across all four targets and the GNU/Linux build hosts. It also includes
+the musl notice. The binary includes probe-rs and its
 Espressif plugin. Their locked archives include target descriptions and
 flash algorithms. The build script serializes every family from that registry
 separately. The binary includes all families. B01 and probe operations decode
@@ -281,7 +321,7 @@ reboot still need independent evidence.
 
 ### Recover a packaging failure
 
-If all four native jobs passed on the same attempt, run **Reassemble native
+If all four build jobs passed on the same attempt, run **Reassemble build
 artifacts** on main with the original Actions run ID and exact `v` version.
 This read-only workflow checks the build origin and version, checks out the
 original tree, supplies the Linux build host platforms to older collectors,

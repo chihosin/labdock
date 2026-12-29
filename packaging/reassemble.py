@@ -30,7 +30,7 @@ def validate(run, jobs, tag):
     passed = {j["name"].split(", ")[-1].removesuffix(")") for j in jobs
               if j["name"].startswith("build (") and j["conclusion"] == "success"
               and j["head_sha"] == sha and j["run_attempt"] == run["run_attempt"]}
-    require(expected == passed, "missing successful native job")
+    require(expected == passed, "missing successful build job")
     return sha
 
 
@@ -57,7 +57,7 @@ def assemble(tag):
     for arch in release.ARCHES:
         for system in release.SYSTEMS:
             if tag[1:].encode() not in (source / f"labdock-{system}-{arch}").read_bytes():
-                raise ValueError("unexpected native version")
+                raise ValueError("unexpected executable version")
     if not hasattr(sources, "LINUX_HOSTS"):
         sources.TARGETS += tuple(os.environ["LINUX_HOSTS"].split())
     release.assemble(source, Path("dist"), os.environ["GITHUB_REPOSITORY"], tag)

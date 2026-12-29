@@ -21,7 +21,7 @@ TARGETS = (
     "x86_64-unknown-linux-musl",
 )
 # Cargo resolves build scripts and their dependencies for the runner.
-# Both macOS hosts are already in TARGETS. Linux runners use GNU, not musl.
+# Linux runners use GNU for host code, including when targeting macOS.
 LINUX_HOSTS = ("aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu")
 
 

@@ -1,4 +1,4 @@
-"""Assemble flat GitHub release assets from four native, tested executables."""
+"""Assemble flat GitHub release assets from two Linux and two macOS executables."""
 
 import argparse
 import gzip
