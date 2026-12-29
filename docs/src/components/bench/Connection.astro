@@ -1,0 +1,58 @@
+---
+import Board from "./Board.astro";
+---
+<svg viewBox="0 0 640 218" fill="none" aria-hidden="true" class="connection">
+  <defs>
+    <linearGradient id="metal" x2="1" y2=".6">
+      <stop stop-color="#839eab"/><stop offset=".4" stop-color="#eafafc"/><stop offset=".58" stop-color="#bbd2d9"/><stop offset=".95" stop-color="#8ea9b6"/>
+    </linearGradient>
+    <linearGradient id="pcb" x2=".5" y2="1">
+      <stop stop-color="#0eb1b7"/><stop offset=".92" stop-color="#046480"/>
+    </linearGradient>
+    <radialGradient id="led">
+      <stop stop-color="#affff4"/><stop offset="1" stop-color="#54ffda" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M14 42V17H39M601 17H626V42" stroke="var(--brand)" opacity=".65"/>
+  <g stroke="var(--ink)" stroke-width="2">
+    <path d="M158 221V197L173 182H467L482 197V221" stroke-width="3"/>
+    {["A","B"].map((peer, i) => (
+      <g class={"route-" + peer} transform={i === 0 ? "" : "translate(640 0) scale(-1 1)"}>
+        <path fill="var(--paper)" d="M151 201h14l-7 9Z"/>
+        <path d="M184 182H252" stroke-width="7" stroke-dasharray="8 8"/>
+        <path class="tx" d="M143 222V193L165 171H308" stroke="var(--accent)" stroke-width="3.5"/>
+        <path class="tx" fill="var(--accent)" d="M231 164v14l10-7Z"/>
+      </g>
+    ))}
+  </g>
+  <g transform="translate(-108 -175) scale(.86)" fill="none">
+    <path d="M338 292 446 236 656 336 544 394Z" fill="var(--ink)" opacity=".18"/>
+    <Board />
+  </g>
+  <g stroke="var(--ink)" stroke-linejoin="round" stroke-width="2">
+    <path d="M211 28 187 16Q178 11 169 16L147 29Q129 40 147 50L296 126Q320 138 320 165" stroke-width="12"/>
+    <path d="M211 28 187 16Q178 11 169 16L147 29Q129 40 147 50L296 126Q320 138 320 165" stroke="var(--signal)" stroke-width="7"/>
+    <path d="M198 31 217 19 241 30 241 36 221 47 198 37Z" fill="#163847"/>
+    <path d="M198 31 217 19 241 30 221 41Z" fill="#496b7f"/>
+    <path d="M221 41V47"/>
+  </g>
+  <g stroke="var(--ink)" stroke-width="1.8" fill="var(--paper)">
+    <path d="M155 106H213L227 92M494 55H446L410 91H371" fill="none"/>
+    <circle cx="227" cy="92" r="4" fill="var(--signal)"/>
+    <circle cx="371" cy="91" r="4" fill="var(--signal)"/>
+    <rect x="29" y="92" width="131" height="28"/>
+    <rect x="492" y="41" width="100" height="28"/>
+    <rect x="255" y="163" width="130" height="32" fill="var(--ink)"/>
+  </g>
+  <g text-anchor="middle" fill="var(--ink)" font-family="var(--sl-font-mono)" font-size="16">
+    <text x="95" y="112">115200 · 8N1</text>
+    <text x="542" y="61">ESP32-S3</text>
+    <text x="320" y="185" fill="var(--signal)">USB Serial</text>
+  </g>
+</svg>
+<style>
+  .connection { display: block; width: 100%; }
+  .tx { display: none; }
+  :global([data-writer="A"]) .route-A .tx,
+  :global([data-writer="B"]) .route-B .tx { display: block; }
+</style>

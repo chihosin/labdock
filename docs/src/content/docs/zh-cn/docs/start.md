@@ -1,43 +1,26 @@
 ---
-title: 无需开发板，在本机试用 LabDock
-description: 在 Linux 或 macOS 上构建 CLI，通过回环地址向模拟串口发送 ping，并核对回显。
+title: 安装 LabDock 并在本机试用
+description: 在 macOS 或 Linux 上用官网脚本安装 LabDock，再用两个终端启动模拟主机并核对串口回显。
 ---
 
-在同一台电脑上打开两个终端。第一个运行模拟设备主机，第二个发送 `ping` 并检查返回的字节。全程无需连接 Tailscale。
+用一台电脑就能测试客户端和主机，无需开发板或 Tailscale。若两个终端都能运行 `labdock --version`，可直接[启动模拟主机](#fixture)。路由器请看 [OpenWrt 安装指南](../openwrt/#prepare)。
 
-## 安装预编译版本 {#channels}
+## 在 macOS 或 Linux 上安装 {#channels}
 
-在 macOS 和 Linux 上以普通用户身份安装。第一条命令需要已有公开的稳定版。如果还没有稳定版，可选用下方的 Main 或[从源码构建](#build)。
+官网脚本从 [GitHub Releases](https://github.com/chihosin/labdock/releases) 获取最新稳定版。以普通用户身份在终端中执行以下命令。
 
 ```sh
 curl -fsSL https://labdock.chihosin.ink/install.sh | sh
+```
+
+脚本自动识别系统和处理器架构（arm64 或 x86_64），校验下载文件，再把 `~/.local/bin/labdock` 链接到 `~/.local/share/labdock/current/labdock`。如果看到 `no stable release available`，请先确认是否已有公开的稳定版。
+
+## 核对安装结果 {#install}
+
+打开两个终端，分别运行以下命令。安装脚本保留现有的 Shell 配置，下面的 `export` 仅在当前终端生效。
+
+```sh
 export PATH="$HOME/.local/bin:$PATH"
-labdock --version
-```
-
-如果要体验开发版，可用下列命令安装已发布的 Main 构建。Main 跟随主分支通过验证的构建，Nightly 计划在每天北京时间 02:23 构建。
-
-```sh
-curl -fsSL https://labdock.chihosin.ink/install.sh | sh -s -- --channel main
-```
-
-在两个终端中都把 `~/.local/bin` 放在 `PATH` 最前面。确认 `labdock --version` 可用后，[启动模拟主机](#fixture)。以后用 `labdock update` 跟随当前渠道。可用 `labdock update --channel nightly --check` 预览切换结果。只有确定要切换时，才执行 `labdock update --channel nightly` 或 `labdock update --channel stable`。手动切换可能安装较旧的版本。
-
-## 在 Linux 或 macOS 上构建 {#build}
-
-如果两个终端都能运行 `labdock --version`，可直接[启动模拟主机](#fixture)。否则先准备 Git、Python 3 和包含 Cargo 的 Rust 1.100.1，再用普通用户执行以下命令。
-
-```sh
-git clone https://github.com/chihosin/labdock.git
-cd labdock
-python3 packaging/probes.py
-cargo build --release --locked
-```
-
-临时试用时，在**两个终端**里分别进入仓库根目录，各执行一次下面的命令。修改后的 `PATH` 仅在当前终端生效。
-
-```sh
-export PATH="$PWD/target/release:$PATH"
 labdock --version
 ```
 
@@ -74,16 +57,22 @@ labdock --endpoint "$ADDR" --json serial serial-00 --command ping --duration 1
 
 在终端一按 **Ctrl+C** 停止服务。
 
-## 安装到当前用户目录 {#install}
+## 更新或卸载 {#update}
 
-要长期使用本次构建，请从仓库根目录运行安装脚本。它会把 `~/.local/bin/labdock` 链接到受管版本。将这个目录放到命令搜索路径最前面。
+使用 `labdock update --check` 检查更新，确认后运行 `labdock update`。默认跟随当前渠道。Main 和 Nightly 需要各自已发布的构建及渠道索引。正在运行的桌面主机需要等任务结束后重启，才会使用新程序。
+
+`labdock uninstall` 会移除受管的 CLI，保留配对信息和回执。[Agent Skill](../agent/#install) 可单独安装和卸载。
+
+## 从源码构建（可选） {#build}
+
+需要在本地修改或验证代码时，准备 Git、Python 3.11 或更高版本，以及包含 Cargo 的 Rust 1.100.1。
 
 ```sh
+git clone https://github.com/chihosin/labdock.git
+cd labdock
+python3 packaging/probes.py
+cargo build --release --locked
 sh install.sh
-export PATH="$HOME/.local/bin:$PATH"
-labdock --version
 ```
 
-更新源码后，在重新构建前再次运行 `python3 packaging/probes.py`。使用预编译包时，选择与[已发布版本](https://github.com/chihosin/labdock/releases)配套的安装器。离线构建和回滚见[安装指南](https://github.com/chihosin/labdock/blob/main/packaging/README.md)。
-
-接下来可以[配对设备主机](../host/)，或[观看浏览器演示](../../demo/)。
+仓库根目录的 `install.sh` 安装刚构建的 `target/release/labdock`。更新源码后，重新应用补丁、编译并安装，再[核对版本](#install)。

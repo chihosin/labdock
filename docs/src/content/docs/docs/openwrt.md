@@ -1,34 +1,45 @@
 ---
 title: Run LabDock on OpenWrt
-description: Check the procd service, compare local discovery with publication and approve a workstation in LuCI.
+description: Install the procd service with the LabDock installer, check USB devices and approve a workstation over SSH or in LuCI.
 ---
 
-The router owns the USB devices. Use the LabDock CLI on your workstation. LuCI manages the existing service through rpcd.
+Connect boards to the router’s USB ports. Run the LabDock client on your workstation. On the router, procd manages the device host.
 
-## Prepare the router {#prepare}
+## Install on the router {#prepare}
 
-For the packaged service, use an arm64 or x86_64 router with root access, procd and a working Tailscale IPv4 address on `tailscale0`. Check free space in `/tmp` for extraction and on persistent storage for the executable and backup.
+Use an arm64 or x86_64 router with a Tailscale IPv4 address on `tailscale0`. Check for procd, curl, CA certificates, sha256sum, tar, cmp, ip and jsonfilter. Allow space in `/tmp` for extraction and on persistent storage for the executable and backup.
 
-Use the [installer for the selected release](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#install-or-upgrade-from-a-release) or follow the [manual first install](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#manual-first-install). A fresh system install starts the service on port `48200` and adds the management page when LuCI is present. A user-only install skips service setup.
-
-## Check publication {#publish}
-
-On the router, compare local discovery with **Services → LabDock**. The service automatically publishes eligible USB serial ports, including new arrivals. Discovery leaves the ports closed.
+Run the installer as root **on the router**. It requires a [published stable release on GitHub](https://github.com/chihosin/labdock/releases).
 
 ```sh
-labdock discover
+curl -fsSL https://labdock.chihosin.ink/install.sh | sh -s -- --openwrt
+```
+
+`--openwrt` installs and enables the procd service. A fresh install listens on the router’s Tailscale address at port `48200` and adds the management page if LuCI is present. For a custom listener, see the [installation options](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#install-or-upgrade-from-a-release).
+
+## Check USB publication {#publish}
+
+Inspect the local USB inventory on the router. The service automatically publishes eligible USB serial ports, including new arrivals. Discovery leaves ports closed.
+
+```sh
+/usr/lib/labdock/labdock discover
 ```
 
 If USB is visible but the port is missing, check the kernel driver, `/sys/class/tty` and the device node. If discovery succeeds, check paused groups and the listener address. Avoid starting a second copy of `serve` on the router.
 
-## Pair and watch in LuCI {#luci}
+## Approve pairing over SSH or in LuCI {#luci}
 
-1. Sign in again after installation. Viewing status needs read access. Approvals and console actions also need write access.
-2. [Request pairing on the workstation](../host/#pair). Under **客户端**, compare the source and code before approval. Without LuCI, the owner can use the [private admin socket](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#remote-terminal-management).
-3. Under **设备 → 控制台**, join an active session as an observer. **打开并监听** can open an idle port and reset the board. **申请输入** requests the writer role. Keep the tab active. The attachment expires after 12 seconds without polling.
+[Request pairing on the workstation](../host/#pair) and leave the request running. Check the source IP, computer name and pairing code before approving.
+
+- **SSH**. Without LuCI, the owner can inspect and approve requests through the [private admin socket](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#remote-terminal-management) at `/tmp/labdock-stage/admin.sock`.
+- **LuCI**. Sign in again and open **Services → LabDock → 客户端**. Viewing status requires read access. Approvals and console actions also need write access in `luci-app-labdock`.
+
+Under **设备 → 控制台**, join an active session as an observer. **打开并监听** can open an idle port and reset the board. **申请输入** requests the writer role. Keep the tab active. The attachment expires after 12 seconds without polling.
 
 ## Maintain the service {#service}
 
 Keep `/etc/labdock` across upgrades. The launcher reads `state/grants.json` there on startup. A default installation has no programming grants. `/tmp/labdock-stage` holds temporary uploads and the admin socket.
 
-Before an upgrade, wait for leases and tasks to finish. [Resolve pending receipts](../recovery/) first. The installer refuses to replace a busy owner. After a restart, check the new instance ID and inventory from the workstation.
+Before an upgrade, wait for leases and tasks to finish and [resolve pending receipts](../recovery/). As root, run `labdock update` or repeat the install command. The installer refuses to replace a busy service. Check the instance ID and inventory from the workstation afterwards.
+
+For a [manual first install](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#manual-first-install), [set up LuCI](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#luci-management) separately. Follow the [manual upgrade and rollback steps](https://github.com/chihosin/labdock/blob/main/packaging/openwrt/README.md#upgrade-and-restore) for maintenance.

@@ -1,11 +1,10 @@
 ---
 import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
-import Play from "@lucide/astro/icons/play";
 import Roll from "./Roll.astro";
 
 interface Props {
   href: string;
-  icon?: "arrow" | "play" | "external";
+  icon?: "arrow" | "external";
   header?: boolean;
 }
 const { href, icon = "arrow", header = false } = Astro.props;
@@ -14,7 +13,6 @@ const { href, icon = "arrow", header = false } = Astro.props;
   <Roll><slot /></Roll>
   {["exit", "enter"].map(direction => (
     <i class:list={[direction, { "pixel-arrow": icon === "arrow" }]} aria-hidden="true">
-      {icon === "play" && <Play size={16} fill="currentColor" />}
       {icon === "external" && <ArrowUpRight size={19} />}
     </i>
   ))}

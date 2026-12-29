@@ -50,7 +50,15 @@ labdock --profile lab --json dashboard --once
 
 ## Local files {#files}
 
-By default, state lives in `$XDG_STATE_HOME/labdock` or `~/.local/state/labdock`. The workstation keeps `hosts.json`, `runs-v1/` and `receipts/` there. The device host uses its own state directory. Keep credentials, transcripts and receipts private.
+The desktop default is `~/.local/state/labdock`. An absolute `XDG_STATE_HOME` changes the default to `$XDG_STATE_HOME/labdock`. Check which account runs the program before looking for these files.
+
+| Location | Contents |
+| --- | --- |
+| Workstation state | `hosts.json` holds host profiles, `runs-v1/` holds local runs and `receipts/` holds task receipts. |
+| Host state | `clients.json` stores paired clients. A remote desktop host defaults to the `host/` subdirectory unless you set `serve --state-dir`. The [OpenWrt service](../openwrt/#service) uses `/etc/labdock/state`. |
+| `~/.agents/skills/labdock/` | The account’s installed [Agent Skill](../agent/#install). |
+
+Keep credentials, transcripts and receipts private.
 
 ## Check the installed client {#help}
 
@@ -63,6 +71,6 @@ labdock flash --help
 labdock update --help
 ```
 
-`capabilities` describes the local binary. Use the host inventory to check remote support. The local updater follows the [installed channel](../start/#channels). When a published build is available, `labdock update --check --json` reports `current`, `target`, `channel` and `available` without running the installer. Select a channel with `--channel` or an exact release with `--version`. These selectors are mutually exclusive. An explicit selection can choose an older build.
+`capabilities` describes the local binary. Use the host inventory to check remote support. For a source install, [rebuild locally](../start/#build). Published builds follow the [installed channel](../start/#update). When a published build is available, `labdock update --check --json` reports `current`, `target`, `channel` and `available` without running the installer. Select a channel with `--channel` or an exact release with `--version`. These selectors are mutually exclusive. An explicit selection can choose an older build.
 
 See [installation and rollback](https://github.com/chihosin/labdock/blob/main/packaging/README.md) before changing versions.

@@ -8,10 +8,9 @@ Scripts use `--json`. Run `labdock --help` for commands.
 
 ## Install or upgrade
 
-Install from the [LabDock website](https://labdock.chihosin.ink/).
-The default command requires a published stable release. Before the first
-release, use [Main](https://github.com/chihosin/labdock/releases/tag/main-builds)
-when available or a [local build](#local-build-on-linux-or-macos).
+The [LabDock installer](https://labdock.chihosin.ink/) downloads the
+[latest stable release](https://github.com/chihosin/labdock/releases/latest)
+for your platform. You can also [build from source](#local-build-on-linux-or-macos).
 
 ```sh
 curl -fsSL https://labdock.chihosin.ink/install.sh | sh

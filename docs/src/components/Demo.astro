@@ -1,19 +1,85 @@
 ---
 import Layout from "./Layout.astro";
-import Player from "./bench/Player.astro";
+import SharedConsole from "./bench/SharedConsole.astro";
 import { localeRoot } from "../paths";
+import { repository } from "../../content.config.mjs";
+
+interface Props { zh?: boolean }
 const { zh = false } = Astro.props;
-const title = zh ? "ESP32-S3 远程实验台" : "ESP32-S3 remote bench";
-const description = zh ? "在浏览器里模拟连接、串口观察和双核快照。最后一步查询另一次烧录的回执。演示不会访问真实设备。" : "Pair a workstation, watch a UART and inspect both cores. The last scene checks a separate programming task. The simulation runs in your browser without accessing hardware.";
+const base = localeRoot(zh);
+const t = (en: string, cn: string) => zh ? cn : en;
+const title = t("Share one serial console", "两台终端共享一个串口");
+const description = t(
+  "Both workstations see the same ESP32-S3 output. Only one can type at a time. This exercise runs in your browser without connecting to hardware.",
+  "两台工作站都能看到 ESP32-S3 的输出，同一时间只有一方能输入。这里的操作只在浏览器中模拟，不会连接真实设备。"
+);
+const guides = [
+  ["discover", "openwrt/#publish", t("Check USB on OpenWrt", "核对 OpenWrt 的 USB 设备")],
+  ["pair", "host/#pair", t("Pair a workstation", "配对工作站")],
+  ["serial", "serial/#join", t("Join a console", "加入串口会话")],
+  ["debug", "debug/#snapshot", t("Inspect both cores", "读取双核快照")],
+  ["verify", "firmware/#receipt", t("Read a flash receipt", "查看烧录回执")],
+];
 ---
 <Layout {zh} {title} {description}>
   <div class="demo">
-    <h1 id="_top" tabindex="-1"><span>ESP32-S3</span>{zh ? " 远程实验台" : " remote bench"}</h1>
+    <h1 id="_top" tabindex="-1">{title}</h1>
     <p>{description}</p>
   </div>
-  <Player {zh} full />
-  <div class="section-head">
-    <h2>{zh ? "没有开发板？" : "No hardware yet?"}</h2>
-    <a href={localeRoot(zh) + "/docs/start/#fixture"}>{zh ? "体验模拟主机" : "Try the synthetic host"} ↗</a>
+  <div class="lab">
+    <SharedConsole {zh} />
+    <aside>
+      <h2>{t("Pass input to B", "把输入权交给 B")}</h2>
+      <ol>
+        <li>
+          <strong>{t("Request input from terminal B", "在终端 B 申请输入权")}</strong>
+          <p>{t("Select Request input. A has 30 seconds to respond. In the CLI, press", "点击「申请输入权」，A 有 30 秒时间响应。在命令行中依次按")} <kbd>Ctrl+T</kbd> <kbd>W</kbd>{t(".", "。")}</p>
+        </li>
+        <li>
+          <strong>{t("Accept in terminal A", "在终端 A 同意交接")}</strong>
+          <p>{t("Select Accept to move the cursor to B. In the CLI, press", "点击「同意交接」，光标会移到 B。命令行中先按")} <kbd>Ctrl+T</kbd>{t(", then", "，再按")} <kbd>Y</kbd> {t("to accept or", "同意或按")} <kbd>N</kbd> {t("to decline.", "拒绝。")}</p>
+        </li>
+        <li>
+          <strong>{t("Run lab status in B", "在终端 B 执行 lab status")}</strong>
+          <p>{t("Both windows show the same uptime reported by the example firmware. Release input and try claiming it from either side.", "两端会同时显示示例固件返回的运行时间。点击「释放」后，试试从任意一端取得输入权。")}</p>
+        </li>
+      </ol>
+      <a href={repository + "/blob/main/tools/lab/s3-shell/README.md"}>{t("ESP32-S3 example firmware", "ESP32-S3 示例固件")} ↗</a>
+    </aside>
   </div>
+  <nav aria-label={t("Hardware guides", "实机指南")}>
+    <h2>{t("Use real hardware", "连接真实设备")}</h2>
+    {guides.map(([id, path, label]) => <a {id} href={base + "/docs/" + path}>{label} ↗</a>)}
+  </nav>
 </Layout>
+<style>
+  .lab {
+    display: grid; grid-template-columns: minmax(0,3fr) minmax(0,2fr);
+    margin-inline: var(--site-gutter); border-block: var(--border);
+  }
+  aside { padding: 2rem var(--pad); border-left: var(--border); }
+  .lab h2, nav h2 { font-size: clamp(1.6rem,2.5cqw,2.2rem); }
+  ol { margin-block: 1.55rem; list-style: decimal-leading-zero; padding-left: 2rem; }
+  li { margin-top: 1.35rem; padding-left: .4rem; }
+  li::marker { color: var(--brand); font: 400 1rem var(--sl-font-mono); }
+  li p { color: var(--sub); font-size: 1rem; margin-top: .4rem; }
+  kbd {
+    display: inline-block; padding: .12rem .32rem; border: 1px solid var(--ink); border-bottom-width: 2px;
+    font: 400 .86rem var(--sl-font-mono); background: var(--soft);
+  }
+  nav {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem;
+    padding: 2rem var(--section-inset);
+  }
+  nav h2 { margin-right: auto; }
+  nav a, aside a { color: var(--brand); font-size: 1rem; scroll-margin-top: var(--sl-nav-height); }
+  a:is(:hover,:focus-visible,:target) { text-decoration: underline; }
+  @media (width > 90rem) {
+    .lab { border-inline: var(--border); }
+  }
+  @media (width < 60rem) {
+    .lab { grid-template-columns: minmax(0,1fr); }
+    aside { border-left: 0; border-top: var(--border); }
+    nav h2 { width: 100%; }
+  }
+</style>

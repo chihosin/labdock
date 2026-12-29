@@ -26,11 +26,11 @@ The LuCI view refreshes every five seconds.
 For arm64 or x86_64, use a root shell with procd, curl, CA certificates,
 sha256sum, tar, cmp, ip, jsonfilter and an active Tailscale IPv4 on
 `tailscale0`. Allow room in /tmp for the archive and extracted files and
-persistent space for the new executable and an upgrade backup. Use the following
-command after the first stable LabDock release.
+persistent space for the new executable and an upgrade backup. To install
+the latest stable release, run the following command on the router.
 
 ```sh
-curl -fsSL https://labdock.chihosin.ink/install.sh | sh
+curl -fsSL https://labdock.chihosin.ink/install.sh | sh -s -- --openwrt
 ```
 
 On a fresh host the script uses the interface address on port 48200.

@@ -5,11 +5,13 @@ description: Isolate pairing, publication, busy ports, missing replies and unres
 
 If a flash, reset or command might have run, keep the identifiers and original output. Resolve that attempt before repeating any operation that could change the board.
 
-## Pairing times out {#pairing}
+## Pairing times out or authentication fails {#pairing}
 
 1. On the host, check the listener address. A plain `labdock serve` listens on loopback. Remote pairing needs the host's Tailscale IPv4 and the correct port.
 2. Check the request on the host or in LuCI within the [pairing window](../host/#pair). A missing approval or expired code leaves the workstation unpaired.
 3. On the workstation, compare `labdock hosts` with the intended endpoint. If profiles have similar names, pass the exact `--profile` before the verb.
+
+If the request reaches the host but pairing or authentication fails, compare `labdock --version` on both machines. For source builds, check the commits too, since different builds can report the same version. Both ends must use the same signing domain, `labdock/v1`. Check that the running host loaded the matching binary and verify the [state directory](../cli/#files) on each machine.
 
 ## An interface is missing or busy {#inventory}
 

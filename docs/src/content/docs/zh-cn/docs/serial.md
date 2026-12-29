@@ -25,6 +25,8 @@ labdock serial "$SERIAL_ID" --monitor
 
 ## 交接输入权 {#writer}
 
+可以先[在浏览器里练习交接](../../demo/)。模拟终端中的 `lab status` 和 `lab echo` 由 [ESP32-S3 示例固件](https://github.com/chihosin/labdock/blob/main/tools/lab/s3-shell/README.md)提供。连接实机时，请使用板上固件支持的命令。
+
 在全屏终端底部检查 **Writer** 和当前模式。处于 **Watching** 时，按 **W** 可取得空闲输入权或发出申请。申请在 30 秒后过期。进入 **Interactive** 后，字母会发给开发板。两种模式都可使用下列组合键。
 
 | 按键 | 效果 |

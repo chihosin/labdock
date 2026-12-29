@@ -1,0 +1,151 @@
+---
+import Arrow from "@lucide/astro/icons/arrow-up-right";
+import { localeRoot } from "../../paths";
+
+interface Props { zh: boolean }
+const { zh } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const base = localeRoot(zh) + "/docs/";
+const nodes = [
+  ["host/#pair", t("Workstation", "开发机")],
+  ["host/#host", t("Test bench", "实验台")],
+  ["agent/#observe", "Agent"],
+  ["dashboard/#inspect", t("Dashboard", "仪表盘")],
+];
+const description = t(
+  "The workstation and dashboard connect over Tailscale to a host with three USB boards. The phone shows a chat with the agent on the workstation.",
+  "开发机和仪表盘通过 Tailscale 访问实验台。三块板卡通过 USB 接入主机，手机用于和开发机上的 Agent 对话。"
+);
+const boards = [
+  { x: 496, y: 246, color: "#6bd6c9", plug: "521 181", cable: "L465 209Q450 217 466 227L496 246" },
+  { x: 469, y: 315, color: "#97bedb", plug: "486 169", cable: "L431 197Q418 204 418 219V273Q418 287 431 294L469 315" },
+  { x: 442, y: 384, color: "#ffcd62", plug: "451 157", cable: "L396 185Q381 193 381 210V336Q381 351 397 360L442 384" },
+];
+---
+<nav class="deployment" aria-label={t("How LabDock works", "LabDock 工作原理")}>
+  <div class="drawing">
+    <svg class="network" viewBox="0 0 680 500" role="img" aria-label={description}
+         fill="none" stroke="var(--ink)" stroke-width="3.5" stroke-linejoin="round">
+      <!-- Network paths and the agent conversation -->
+      <path d="M242 135H459M340 135V220L265 266V293M69 145V315" stroke-width="4" stroke-dasharray="9 7"/>
+      <g font-family="var(--sl-font-mono)" text-anchor="middle" font-size="19" font-weight="400">
+        <rect x="276" y="117" width="128" height="36" fill="var(--ink)" stroke="none"/>
+        <text x="340" y="142" fill="var(--signal)" stroke="none">Tailscale</text>
+      </g>
+
+      <!-- Compute stack -->
+      <g transform="translate(43 102)">
+        {[41,0].map(y => (
+          <g transform={`translate(0 ${y})`}>
+            <path d="M0 0 126 -44 210 -6V28L84 72 0 34Z" fill="#3c9296"/>
+            <path d="M84 38 210 -6V28L84 72Z" fill="#a6e4d8"/>
+            <path d="M0 0 126 -44 210 -6 84 38Z" fill="#6bd6c9"/>
+            <g transform="matrix(1 -.35 0 1 84 38)">
+              <rect x="10" y="9" width="106" height="16" fill="var(--ink)"/>
+              <path d="M18 17H54" stroke="#638b91" stroke-width="5"/>
+              <circle cx="93" cy="17" r="4" fill="var(--signal)" stroke="none"/>
+              <circle cx="106" cy="17" r="4" fill="var(--accent)" stroke="none"/>
+            </g>
+            <path d="M15 23 58 42" stroke-width="11" stroke-dasharray="4 5"/>
+          </g>
+        ))}
+        <path d="M82 -14 59 -5 82 6M128 -12 151 -1 128 8M117 -21 94 14"
+              stroke-width="8" stroke-linejoin="miter"/>
+      </g>
+
+      <!-- Small USB host -->
+      <g>
+        {[477,596].map(x => (
+          <g transform={`translate(${x} ${x === 477 ? 60 : 75})`}>
+            <rect width="10" height="66" rx="3" fill="#427688"/>
+            <path d="M0 40H10" stroke="var(--signal)"/>
+          </g>
+        ))}
+        <path d="M422 129 503 91 634 135V170L553 210 422 165Z" fill="#386273"/>
+        <path d="M422 129 553 174V210L422 165Z" fill="#234554"/>
+        <path d="M422 129 503 91 634 135 553 174Z" fill="var(--accent)"/>
+        <path d="M505 120 527 129 511 138M532 139 550 145" stroke="var(--paper)" stroke-width="7" stroke-linejoin="miter"/>
+        <path d="M568 185 612 164" stroke="var(--ink)" stroke-width="12" stroke-dasharray="4 5"/>
+      </g>
+
+      <!-- Solid leads show which devices physically share the host. -->
+      {boards.map(({plug,cable,x,y,color}) => (
+        <g>
+          <path d={"M"+plug+cable} stroke-width="11"/>
+          <path d={"M"+plug+cable} stroke="var(--signal)" stroke-width="6"/>
+          <g transform={`translate(${plug})`}>
+            <path d="M-9 -9 10 -3V7L-4 14 -23 8V-2Z" fill="#24424f" stroke-width="2.5"/>
+            <path d="M-9 -9 10 -3 -4 4 -23 -2Z" fill="#9bbac4" stroke-width="2.5"/>
+          </g>
+          <g transform={`translate(${x} ${y})`}>
+            <path d="M-20 5 99 57 151 30V21L32 -28 -20 -4Z" fill="#37576a"/>
+            <path d="M-20 -4 32 -30 151 21 99 48Z" fill={color}/>
+            <path d="M27 -24 104 9M12 2 99 39" stroke-width="5" stroke-dasharray="6 6"/>
+            <path d="M44 8 66 -3 94 9 72 20Z" fill="var(--ink)"/>
+            <path d="M-5 -12 15 -3 3 3 -17 -6Z" fill="#eaf5f2" stroke-width="2.5"/>
+            <circle cx="117" cy="20" r="4" fill="var(--paper)" stroke-width="2"/>
+          </g>
+        </g>
+      ))}
+      <rect x="370" y="244" width="60" height="33" fill="var(--signal)" stroke-width="2.5"/>
+      <text x="400" y="267" text-anchor="middle" font-family="var(--sl-font-mono)" font-size="18" fill="var(--ink)" stroke="none">USB</text>
+
+      <!-- Dashboard and mobile chat -->
+      <g transform="translate(139 279)">
+        <rect width="184" height="124" rx="7" fill="#a9ced5"/>
+        <rect x="10" y="10" width="164" height="104" rx="2" fill="var(--ink)"/>
+        <path d="M24 23 36 33 24 43M44 43H63" stroke="var(--signal)" stroke-width="6" stroke-linejoin="miter"/>
+        {boards.map(({color},i) => (
+          <g transform={`translate(24 ${58+i*18})`} stroke="none">
+            <rect width="10" height="10" fill={color}/>
+            <rect x="22" y="2" width={[87,54,68][i]} height="6" fill="#b2d4dc"/>
+            <rect x="122" y="2" width="13" height="6" fill={color}/>
+          </g>
+        ))}
+        <path d="M0 123H184L199 145V152H-15V145Z" fill="#6c9ca8"/>
+        <path d="M0 123H184L199 145H-15Z" fill="#d6ecee"/>
+        <path d="M13 131H171" stroke-width="5" stroke-dasharray="10 4"/>
+        <path d="M71 139H113"/>
+      </g>
+      <g transform="translate(31 302)">
+        <rect x="5" y="4" width="76" height="126" rx="10" fill="#476c7f"/>
+        <rect width="76" height="126" rx="10" fill="var(--paper)"/>
+        <path d="M25 7H51M25 117H51" stroke-width="5" stroke-linecap="round"/>
+        <path d="M25 25H88V62L76 51H25Z" fill="var(--accent)"/>
+        <path d="M37 38H76" stroke-width="5"/>
+        <path d="M-9 63H54V94H3L-9 105Z" fill="var(--signal)"/>
+        <path d="M5 79H42" stroke-width="7" stroke-dasharray="7 8"/>
+      </g>
+    </svg>
+    {nodes.map(([slug, label]) => (
+      <a href={base + slug}>{label}<Arrow size={16} aria-hidden="true"/></a>
+    ))}
+  </div>
+</nav>
+<style>
+  .deployment {
+    display: grid; place-items: center; grid-template-columns: minmax(0,1fr);
+    container-type: inline-size; background: var(--plot);
+  }
+  .drawing {
+    position: relative; width: min(100%, 45rem);
+    padding-block: clamp(1.45rem, 4cqw, 1.8rem);
+  }
+  .network { display: block; width: 100%; }
+  .drawing a {
+    position: absolute; display: inline-flex; align-items: center; gap: .35em;
+    translate: -50% 0; white-space: nowrap; padding: .28em .52em;
+    font-size: clamp(.86rem, 2.7cqw, 1.16rem); line-height: 1.35;
+    background: var(--soft); border-bottom: 2px solid var(--ink);
+  }
+  .drawing a:nth-of-type(1) { top: 3%; left: 22%; }
+  .drawing a:nth-of-type(2) { top: 3%; left: 78%; }
+  .drawing a:nth-of-type(3) { bottom: 3%; left: 11%; }
+  .drawing a:nth-of-type(4) { bottom: 3%; left: 34%; }
+  .drawing a:is(:hover,:focus-visible) { background: var(--signal); }
+  .drawing a :global(svg) { width: .95em; height: .95em; }
+  @container (width < 32rem) {
+    .drawing a:nth-of-type(n+3) { font-size: clamp(.76rem, 3.5cqw, .9rem); padding-inline: .24em; }
+    .drawing a:nth-of-type(4) { left: 37%; }
+  }
+</style>

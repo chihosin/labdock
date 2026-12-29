@@ -50,7 +50,15 @@ labdock --profile lab --json dashboard --once
 
 ## 本地文件 {#files}
 
-默认状态目录为 `$XDG_STATE_HOME/labdock` 或 `~/.local/state/labdock`。工作站在此保存 `hosts.json`、`runs-v1/` 和 `receipts/`。设备主机有自己的状态目录。不要公开凭据、串口记录和回执。
+桌面端默认使用 `~/.local/state/labdock`。若 `XDG_STATE_HOME` 是绝对路径，默认目录为 `$XDG_STATE_HOME/labdock`。先确认程序使用的账户，再查找以下文件。
+
+| 位置 | 内容 |
+| --- | --- |
+| 工作站状态目录 | `hosts.json` 保存主机配置，`runs-v1/` 保存运行记录，`receipts/` 保存回执。 |
+| 主机状态目录 | `clients.json` 保存已配对客户端。桌面远程主机默认使用上述目录下的 `host/`，可用 `serve --state-dir` 指定。[OpenWrt 服务](../openwrt/#service)使用 `/etc/labdock/state`。 |
+| `~/.agents/skills/labdock/` | 当前用户安装的 [Agent Skill](../agent/#install)。 |
+
+请勿公开凭据、串口记录和回执。
 
 ## 核对已安装的客户端 {#help}
 
@@ -63,6 +71,6 @@ labdock flash --help
 labdock update --help
 ```
 
-`capabilities` 只描述本机程序。远端支持情况以主机清单为准。本地更新器默认跟随[已安装版本的渠道](../start/#channels)。有可用发布包时，`labdock update --check --json` 会报告 `current`、`target`、`channel` 和 `available`，不会执行安装。指定渠道的 `--channel` 和指定精确版本的 `--version` 互斥。显式选择可能指向更早的版本。
+`capabilities` 只描述本机程序。远端支持情况以主机清单为准。源码安装按[本地构建步骤更新](../start/#build)。发布包默认跟随[已安装版本的渠道](../start/#update)。有可用发布包时，`labdock update --check --json` 会报告 `current`、`target`、`channel` 和 `available`，不会执行安装。指定渠道的 `--channel` 和指定精确版本的 `--version` 互斥。显式选择可能指向更早的版本。
 
 变更版本前请查阅[安装与回滚](https://github.com/chihosin/labdock/blob/main/packaging/README.md)。

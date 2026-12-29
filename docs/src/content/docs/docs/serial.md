@@ -25,6 +25,8 @@ For a new session, the automatic host defaults to 115200 baud, 8N1. To request a
 
 ## Hand over input {#writer}
 
+Practice the [handoff in your browser](../../demo/). The simulation models `lab status` and `lab echo` from the [ESP32-S3 example shell](https://github.com/chihosin/labdock/blob/main/tools/lab/s3-shell/README.md). On real hardware, use commands supported by the installed firmware.
+
 In the full-screen terminal, check **Writer** and your mode. When **Watching**, press **W** to take free input or request it. A request expires after 30 seconds. In **Interactive** mode, letters go to the board. Use the prefixed keys in either mode.
 
 | Keys | Effect |

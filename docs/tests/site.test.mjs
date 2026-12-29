@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { deployment } from "../site.config.mjs";
 import { pages } from "../content.config.mjs";
-import { frame, stages, stageSeconds, stagePosition, duration, timestamp } from "../src/components/bench/stages.ts";
+import { initial, transition, requestMs, boardStatus } from "../src/components/bench/sharing.ts";
 
 test("root and GitHub project path use the same public origin", () => {
   assert.deepEqual(deployment(), { site: undefined, base: "/" });
@@ -36,27 +36,49 @@ for (const [id] of pages) {
   });
 }
 
-test("every demo stage shows a documented command and lands on a stable camera frame", () => {
-  assert.equal(new Set(stages.map(s => s.id)).size, stages.length);
-  stages.forEach((stage, i) => {
-    for (const lang of ["", "zh-cn/"]) {
-      const section = readGuide(stage.doc, lang).split("{#" + stage.section + "}")[1]?.split("\n## ")[0];
-      assert.ok(section?.includes(stage.command), stage.id + " in " + lang + stage.doc);
-    }
-    assert.equal(frame(i * stageSeconds).index, i);
-    assert.equal(frame(i * stageSeconds).ease, 0);
-    assert.equal(frame(stagePosition(i)).index, i);
-    assert.equal(frame(stagePosition(i)).ease, 1);
-  });
-  assert.equal(frame(duration).index, stages.length - 1);
-  assert.equal(frame(duration).ease, 0);
+test("only the writer can send or approve a request from the other terminal", () => {
+  assert.equal(transition(initial, "B", "send"), undefined);
+  assert.equal(transition(initial, "A", "accept"), undefined);
+  assert.equal(transition(initial, "A", "request"), undefined);
+  const pending = transition(initial, "B", "request");
+  assert.deepEqual(pending, { writer: "A", requester: "B" });
+  for (const action of ["request", "accept", "deny", "release", "send"]) {
+    assert.equal(transition(pending, "B", action), undefined);
+  }
+  const transferred = transition(pending, "A", "accept");
+  assert.deepEqual(transferred, { writer: "B", requester: null });
+  assert.equal(transition(transferred, "B", "send"), transferred);
+  assert.equal(transition(transferred, "A", "send"), undefined);
+  assert.deepEqual(transition(transition(transferred, "A", "request"), "B", "accept"), initial);
 });
 
-test("the player shows elapsed time and the full duration", () => {
-  assert.equal(timestamp(0), "00:00");
-  assert.equal(timestamp(9.99), "00:09");
-  assert.equal(timestamp(duration), "00:30");
-  assert.equal(timestamp(64), "01:04");
+test("expiry, cancellation and refusal leave the writer in control", () => {
+  assert.equal(requestMs, 30_000);
+  const pending = transition(initial, "B", "request");
+  assert.equal(transition(pending, "A", "cancel"), undefined);
+  assert.deepEqual(transition(pending, "B", "cancel"), initial);
+  assert.deepEqual(transition(pending, "B", "expire"), initial);
+  assert.deepEqual(transition(pending, "A", "deny"), initial);
+});
+
+test("release clears pending input without promoting the other terminal", () => {
+  const free = transition(transition(initial, "B", "request"), "A", "release");
+  assert.deepEqual(free, { writer: null, requester: null });
+  assert.equal(transition(free, "B", "send"), undefined);
+  assert.deepEqual(transition(free, "B", "request"), { writer: "B", requester: null });
+  assert.deepEqual(transition(free, "A", "request"), initial);
+});
+
+test("the example prompt and status match the ESP32-S3 shell", () => {
+  const firmware = readFileSync("../tools/lab/s3-shell/main.c", "utf8");
+  const config = readFileSync("../tools/lab/s3-shell/prj.conf", "utf8");
+  const example = readFileSync("src/components/bench/SharedConsole.astro", "utf8");
+  assert.ok(firmware.includes(boardStatus(1234).replace("1234", "%u")));
+  assert.ok(example.includes(config.match(/CONFIG_SHELL_PROMPT_UART="(.+)"/)[1].trim()));
+  for (const cmd of ["echo", "status"]) {
+    assert.ok(firmware.includes("SHELL_CMD_ARG(" + cmd + ","));
+    assert.ok(example.includes("lab " + cmd));
+  }
 });
 
 test("all three self-contained marks share the same LabDock icon and letter outlines", () => {

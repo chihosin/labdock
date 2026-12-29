@@ -1,43 +1,61 @@
 ---
-import Terminal from "@lucide/astro/icons/terminal";
+import { Icon } from "@astrojs/starlight/components";
+import Router from "@lucide/astro/icons/router";
 import BookOpen from "@lucide/astro/icons/book-open";
-import Roll from "./Roll.astro";
 import Copy from "@lucide/astro/icons/copy";
 import { localeRoot } from "../paths";
 
-const { zh, stable } = Astro.props;
-const prefix = localeRoot(zh);
+interface Props { zh: boolean }
+const { zh } = Astro.props;
+const docs = localeRoot(zh) + "/docs/";
+const t = (en: string, cn: string) => zh ? cn : en;
+const guide = t("Install guide", "安装说明");
+const copy = t("Copy install command", "复制安装命令");
 const options = [
-  ...(stable ? [[zh ? "安装" : "Install", "curl -fsSL https://labdock.chihosin.ink/install.sh | sh", "/docs/start/#channels"]] : []),
-  [zh ? "模拟主机" : "Fixture", "labdock serve --fixture-only --bind 127.0.0.1:0 --no-tui", "/docs/start/#fixture"],
-  [zh ? "本机 USB" : "Local USB", "labdock discover", "/docs/host/#host"],
-  [zh ? "已配对" : "Profiles", "labdock hosts", "/docs/host/#profile"],
-];
+  { name: "macOS", icon: "apple", args: "", guide: "start/#channels" },
+  { name: "Linux", icon: "linux", args: "", guide: "start/#channels" },
+  { name: "OpenWrt", icon: "router", args: " -s -- --openwrt", guide: "openwrt/#prepare" },
+] as const;
 ---
-<section class="quick" aria-label={zh ? "常用命令" : "CLI"}>
-  <div class="choices" role="group" aria-label={zh ? "选择命令" : "Choose command"}>
-    <strong><Terminal size={21}/>{zh ? "常用命令" : "CLI"}</strong>
-    {options.map(([name,cmd,url],i) => <button type="button" aria-pressed={i===0} data-cmd={cmd} data-guide={prefix+url}>{name}</button>)}
+<section class="quick" aria-label={zh ? "安装 LabDock" : "Install LabDock"}>
+  <div class="choices" role="group" aria-label={zh ? "选择安装平台" : "Choose a platform"}>
+    <strong>{t("Install for", "快速安装")} <span>{options[0].name}</span></strong>
+    {options.map(({ name, icon, args, guide }, i) => (
+      <button type="button" aria-label={name} title={name} aria-pressed={i === 0}
+              data-args={args} data-guide={docs + guide}>
+        {icon === "router" ? <Router size={26} aria-hidden="true" /> : <Icon name={icon} size="1.65rem" />}
+      </button>
+    ))}
   </div>
   <div class="command">
-    <code aria-live="polite">{options[0][1]}</code>
-    <button type="button" class="copy" aria-label={zh ? "复制命令" : "Copy command"}><Copy size={17}/><span role="status"></span></button>
-    <a href={prefix+options[0][2]} aria-label={zh ? "使用说明" : "Guide"}><Roll>{zh ? "使用说明" : "Guide"}</Roll><BookOpen size={17} aria-hidden="true"/></a>
+    <code data-install aria-live="polite"><span>curl -fsSL https://labdock.chihosin.ink<wbr/>/install.sh</span> <span>| sh<span class="args"></span></span></code>
+    <button type="button" class="copy" aria-label={copy} title={copy}><Copy size={17} aria-hidden="true"/><span role="status"></span></button>
+    <a href={docs + options[0].guide} aria-label={guide} title={guide}><BookOpen size={18} aria-hidden="true"/></a>
   </div>
 </section>
 <script>
   const quick = document.querySelector<HTMLElement>(".quick")!;
-  const options = quick.querySelectorAll<HTMLButtonElement>("[data-cmd]");
+  const options = quick.querySelectorAll<HTMLButtonElement>("[data-guide]");
+  const platform = quick.querySelector("strong span")!;
   const code = quick.querySelector("code")!;
+  const args = code.querySelector(".args")!;
   const guide = quick.querySelector("a")!;
+  const install = document.querySelector<HTMLAnchorElement>(".hero .primary")!;
   const message = quick.querySelector(".copy span")!;
   const zh = document.documentElement.lang === "zh-CN";
-  options.forEach(option => option.addEventListener("click", () => {
+
+  function select(option: HTMLButtonElement) {
     options.forEach(button => button.setAttribute("aria-pressed", String(button === option)));
-    code.textContent = option.dataset.cmd!;
-    guide.href = option.dataset.guide!;
+    platform.textContent = option.title;
+    args.textContent = option.dataset.args!;
+    guide.href = install.href = option.dataset.guide!;
     message.textContent = "";
-  }));
+  }
+  options.forEach(option => option.addEventListener("click", () => select(option)));
+  if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) {
+    select(quick.querySelector<HTMLButtonElement>('[title="Linux"]')!);
+  }
+
   let timer: number;
   quick.querySelector(".copy")!.addEventListener("click", async () => {
     try {

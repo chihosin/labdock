@@ -3,7 +3,7 @@ title: Start a host and pair a workstation
 description: Publish the intended USB ports, confirm the pairing request and select the correct host profile.
 ---
 
-If a teammate already runs the host, [start at pairing](#pair). For a router, follow the [OpenWrt service guide](../openwrt/). For a new desktop host, [install LabDock](../start/#install) on both machines. Confirm that they can reach each other over Tailscale.
+If a teammate already runs the host, [start at pairing](#pair). For a router, follow the [OpenWrt service guide](../openwrt/). For a new desktop host, [install LabDock](../start/#channels) on both machines. Confirm that they can reach each other over Tailscale. Use matching client and host versions. For source builds, use the same commit.
 
 ## On the device host {#host}
 
@@ -36,7 +36,7 @@ labdock pair "$HOST_IP"
 ```
 
 1. Keep the request open. The default port is `48200`. If the host uses another port, pass the numeric address and port together.
-2. Within 120 seconds, compare the source address, computer name and code with the request on the host. In the host terminal press **4**, select the request, then press **A** and **Y**. On OpenWrt use [LuCI](../openwrt/#luci).
+2. Within 120 seconds, compare the source address, computer name and code with the request on the host. In the host terminal press **4**, select the request, then press **A** and **Y**. On OpenWrt, [approve over SSH or in LuCI](../openwrt/#luci).
 3. Wait for the workstation to report success. The server hostname normally becomes the local profile name. To choose names at pairing, add `--name lab` for the profile or `--client-name "Bench Mac"` for the workstation label.
 
 ## Confirm the profile {#profile}

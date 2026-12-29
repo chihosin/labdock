@@ -1,0 +1,245 @@
+---
+import Terminal from "@lucide/astro/icons/terminal";
+import Keyboard from "@lucide/astro/icons/keyboard";
+import Eye from "@lucide/astro/icons/eye";
+import Rotate from "@lucide/astro/icons/rotate-ccw";
+import Arrow from "@lucide/astro/icons/arrow-up-right";
+import Connection from "./Connection.astro";
+import { localeRoot } from "../../paths";
+import { initial, initialUptime, boardStatus } from "./sharing";
+
+interface Props { zh: boolean }
+const { zh } = Astro.props;
+const t = (en: string, cn: string) => zh ? cn : en;
+const heading = t("Shared serial console", "共享串口控制台");
+const hint = t("Both terminals see the same output. Request input in B.", "试试在终端 B 申请输入权，再由 A 同意交接。");
+---
+<section class="shared-console" data-console data-writer={initial.writer} aria-label={heading}>
+  <header>
+    <strong><Terminal size={18}/>{heading}</strong>
+    <span>{t("Simulation","本地模拟")}</span>
+    <button type="button" data-reset><Rotate size={15}/>{t("Reset","重置")}</button>
+  </header>
+  <div class="workbench">
+    <div class="stations">
+      <Connection />
+      <div class="peers">
+        {(["A","B"] as const).map(peer => (
+          <section data-peer={peer} aria-label={t("Terminal ", "终端 ") + peer} data-role={peer===initial.writer?"writer":"watch"}>
+            <div class="bar">
+              <b>{t("Terminal ", "终端 ")}{peer}</b>
+              <span data-mode="writer"><Keyboard size={17}/>{t("Writer","可输入")}</span>
+              <span data-mode="watch"><Eye size={16}/>{t("Watching","只读")}</span>
+              <span data-mode="pending">{t("Requesting","申请中")}</span>
+            </div>
+            <div class="screen" dir="ltr">
+              <div><em>s3:~$</em> lab echo hello</div>
+              <div>hello</div>
+              <div><em>s3:~$</em> lab status</div>
+              <div data-output>{boardStatus(initialUptime)}</div>
+              <div><em>s3:~$</em><i aria-hidden="true"></i></div>
+            </div>
+            <div class="controls">
+              <button type="button" data-action="send">{t("Run","执行")} <code>lab status</code></button>
+              <button type="button" data-action="release">{t("Release","释放")}</button>
+              <button type="button" data-action="request"><span data-ask>{t("Request input","申请输入权")}</span><span data-claim>{t("Take input","取得输入权")}</span></button>
+              <button type="button" data-action="cancel">{t("Cancel request","取消申请")}</button>
+              <button type="button" data-action="accept">{t("Accept","同意交接")}</button>
+              <button type="button" data-action="deny">{t("Decline","拒绝")}</button>
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  </div>
+  <div class="feedback">
+    <p role="status" aria-atomic="true">{hint}</p>
+    <a href={localeRoot(zh)+"/docs/serial/#writer"}>{t("Shortcuts","快捷键")}<Arrow size={16}/></a>
+  </div>
+</section>
+<script>
+  import { initial, initialUptime, boardStatus, transition, requestMs, type Action, type Peer } from "./sharing";
+  const zh = document.documentElement.lang === "zh-CN";
+  const t = (en: string, cn: string) => zh ? cn : en;
+
+  for (const panel of document.querySelectorAll<HTMLElement>("[data-console]")) {
+    const status = panel.querySelector<HTMLElement>('[role="status"]')!;
+    const hint = status.textContent!;
+    const peers = panel.querySelectorAll<HTMLElement>("[data-peer]");
+    let start = performance.now();
+    let state = initial;
+    let deadline = 0;
+    let timer: number;
+
+    function render(message: string, output?: string) {
+      const focused = panel.querySelector<HTMLButtonElement>("[data-action]:focus");
+      panel.dataset.writer = state.writer ?? "";
+      panel.toggleAttribute("data-requested", !!state.requester);
+      for (const el of peers) {
+        const id = el.dataset.peer;
+        el.dataset.role = id === state.writer ? "writer" : id === state.requester ? "pending" : "watch";
+        if (output) el.querySelector("[data-output]")!.textContent = output;
+      }
+      status.textContent = message;
+      // A response or timeout can hide the focused control. Stay in the same terminal.
+      if (focused && !focused.offsetWidth) {
+        const controls = focused.parentElement!.querySelectorAll("button");
+        [...controls].find(item => item.offsetWidth)?.focus({ preventScroll: true });
+      }
+    }
+
+    function act(peer: Peer, action: Action) {
+      const next = transition(state, peer, action);
+      if (!next) return;
+      state = next;
+      if (!state.requester) window.clearTimeout(timer);
+      switch (action) {
+        case "request":
+          if (!state.requester) {
+            render(t(peer+" now has input. Both terminals still see the board output.", peer+" 已取得输入权。两端继续接收串口输出。"));
+            return;
+          }
+          deadline = performance.now() + requestMs;
+          timer = window.setTimeout(() => act(peer, "expire"), requestMs);
+          render(t(peer+" requests input. "+state.writer+" has 30 seconds to respond.", peer+" 正在申请输入权，"+state.writer+" 可在 30 秒内同意或拒绝。"));
+          return;
+        case "accept":
+          render(t("Input passed to "+state.writer+". Run lab status there to update both terminals.", "输入权已交给 "+state.writer+"。在该终端执行 lab status，两端会同时更新。"));
+          return;
+        case "cancel":
+          render(t(peer+" cancelled. "+state.writer+" still has input.", peer+" 已取消申请，输入权仍在 "+state.writer+"。"));
+          return;
+        case "deny":
+          render(t(peer+" declined and kept input. Both terminals remain connected.", peer+" 拒绝了申请并保留输入权。两端仍然在线。"));
+          return;
+        case "expire":
+          render(t("The request expired. "+state.writer+" still has input.", "申请已超时，输入权仍在 "+state.writer+"。"));
+          return;
+        case "release":
+          render(t("Input is free. Either terminal can claim it.", "输入权已释放。两个终端都可以主动取得输入权。"));
+          return;
+        case "send": {
+          const ms = Math.floor(initialUptime + performance.now() - start);
+          render(t(
+            `${peer} ran lab status. Both terminals report ${ms} ms of uptime.`,
+            `${peer} 执行了 lab status。两端显示的运行时间都是 ${ms} ms。`
+          ), boardStatus(ms));
+        }
+      }
+    }
+
+    panel.querySelector("[data-reset]")!.addEventListener("click", () => {
+      window.clearTimeout(timer);
+      state = initial;
+      start = performance.now();
+      render(hint, boardStatus(initialUptime));
+    });
+    for (const el of peers) {
+      for (const button of el.querySelectorAll<HTMLButtonElement>("[data-action]")) {
+        button.addEventListener("click", () => {
+          if (state.requester && performance.now() >= deadline) act(state.requester, "expire");
+          else act(el.dataset.peer as Peer, button.dataset.action as Action);
+        });
+      }
+    }
+  }
+</script>
+
+<style>
+  .shared-console {
+    container-type: inline-size; display: grid; grid-template-rows: auto 1fr auto;
+    grid-template-columns: minmax(0,1fr); font-size: .95rem;
+  }
+  header, strong, header button, .bar, .bar span, .feedback, .feedback a {
+    display: flex; align-items: center; gap: .45rem;
+  }
+  header, .feedback { padding: .65rem clamp(.75rem, 3.5cqw, 1.5rem); }
+  header { border-bottom: var(--border); gap: .8rem; }
+  header strong { font-size: 1rem; line-height: 1.3; }
+  header strong :global(svg) { color: var(--brand); stroke-width: 3; }
+  header span {
+    border: 1px solid var(--ink); background: var(--signal-pale);
+    padding: .18rem .4rem; font-size: .75rem; line-height: 1.3;
+  }
+  header button, .feedback a {
+    white-space: nowrap; margin-left: auto; color: var(--brand);
+    font-size: .875rem; min-height: 2rem; padding: 0;
+  }
+  header button:hover, .feedback a:hover { text-decoration: underline; }
+  .workbench {
+    background: var(--plot); display: grid; place-items: center;
+    padding: 2cqw 4cqw 5cqw; grid-template-columns: minmax(0,1fr);
+  }
+  .stations { width: min(100%, 42rem); }
+  .peers { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: min(3cqw,1.4rem); }
+  [data-peer] {
+    display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0,1fr);
+    border: var(--border); box-shadow: 4px 4px 0 var(--ink); background-color: var(--paper);
+  }
+  .bar {
+    justify-content: space-between; padding: .5rem min(2cqw, .9rem);
+    border-bottom: var(--border); font-size: clamp(.8rem,2.36cqw,1rem);
+  }
+  .bar span { font-size: .9em; }
+  [data-role="writer"] .bar { background: var(--accent); }
+  [data-role="pending"] .bar { background: var(--signal); }
+  .bar [data-mode], .controls button, [data-claim], [data-writer=""] [data-ask] { display: none; }
+  [data-role="writer"] [data-mode="writer"],
+  [data-role="watch"] [data-mode="watch"],
+  [data-role="pending"] [data-mode="pending"],
+  [data-writer=""] [data-claim] { display: inline-flex; }
+  .screen {
+    background: var(--ink); color: var(--paper); padding: min(2.25cqw,1rem);
+    font: 400 clamp(.75rem,2.18cqw,.95rem)/1.47 var(--sl-font-mono);
+    min-height: calc(7lh + min(4.5cqw,2rem)); overflow-wrap: anywhere;
+  }
+  .screen em { color: var(--signal); font-style: normal; }
+  .screen [data-output] { color: #95e7e3; text-wrap: pretty; }
+  [data-role="writer"] .screen i {
+    display: inline-block; margin-left: 1ch; width: .9ch; height: 1em;
+    background: var(--signal); vertical-align: text-bottom;
+  }
+  .controls { display: flex; }
+  .controls button {
+    padding: .6rem .35rem; flex: 1 0 auto; font-size: clamp(.8rem,2.13cqw,.95rem);
+    line-height: 1.35; min-height: 2.75rem;
+  }
+  .controls code { font: 400 .95em var(--sl-font-mono); }
+  .shared-console:not([data-requested]) [data-role="writer"] :is([data-action="send"],[data-action="release"]),
+  .shared-console[data-requested] [data-role="writer"] :is([data-action="accept"],[data-action="deny"]),
+  [data-role="watch"] [data-action="request"],
+  [data-role="pending"] [data-action="cancel"] { display: block; }
+  .controls :is([data-action="request"],[data-action="accept"]) { background: var(--signal); }
+  .controls :is([data-action="release"],[data-action="deny"]) { border-left: var(--border); }
+  .controls button:is(:hover,:active) { background: var(--accent); }
+  .controls button:focus-visible { outline: 2px dashed var(--ink); outline-offset: -5px; }
+  .feedback { border-top: var(--border); gap: 1rem; min-height: 4.75rem; }
+  .feedback p { text-wrap: pretty; font-size: .93rem; }
+  @container (width < 30rem) {
+    header, .feedback { gap: .55rem; font-size: .85rem; padding: .6rem .75rem; }
+    header strong { font-size: .88rem; }
+    header strong :global(svg) { display: none; }
+    header button, .feedback a { gap: .2rem; font-size: .81rem; }
+    .workbench { padding-inline: 3cqw; padding-bottom: 6cqw; }
+    .peers { gap: 2.5cqw; }
+    [data-peer] { box-shadow: 2px 2px 0 var(--ink); }
+    .bar { gap: .15rem; min-height: 2.5rem; font-size: .77rem; }
+    .bar span { gap: .22rem; }
+    .screen { font-size: clamp(.68rem,3cqw,.8rem); }
+    .controls { flex-direction: column; min-height: 5rem; }
+    .controls button { min-height: 2.5rem; }
+    .controls :is([data-action="release"],[data-action="deny"]) { border-left: 0; border-top: var(--border); }
+    .feedback { min-height: 5.5rem; }
+    .feedback p { font-size: .85rem; }
+  }
+  @container (width < 24rem) {
+    .bar :global(svg), .screen > div:nth-child(-n+2) { display: none; }
+    header { padding-inline: .5rem; gap: .4rem; }
+    header strong { font-size: .84rem; }
+    header span { padding: .13rem .28rem; font-size: .7rem; }
+    header button { font-size: .76rem; }
+    .bar { padding-inline: .35rem; }
+    .screen { min-height: 7lh; }
+    .feedback { min-height: 6rem; }
+  }
+</style>

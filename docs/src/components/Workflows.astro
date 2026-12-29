@@ -1,6 +1,5 @@
 ---
 import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
-import Play from "@lucide/astro/icons/play";
 import { workflows } from "../../content.config.mjs";
 import { localeRoot } from "../paths";
 import Roll from "./Roll.astro";
@@ -14,22 +13,22 @@ const examples = {
   serial: {
     detail: t("Join a live UART without opening the port. Pass input to a teammate while both terminals keep receiving logs.",
       "只加入已有会话，避免开串口触发复位。交接输入权时，双方都能继续看日志。"),
-    step: "serial", link: t("Watch the UART", "观察串口"),
+    guide: "serial/#writer", link: t("Pass input", "交接输入权"),
   },
   debug: {
-    detail: t("Use a one-time grant to capture both ESP32-S3 cores. For interactive debugging, start a separate GDB session.",
-      "用一次性授权读取 ESP32-S3 双核快照。需要交互调试时，另行授权并连接本地 GDB。"),
-    step: "debug", link: t("See a snapshot", "查看双核快照"),
+    detail: t("Check the probe and its grant before taking a snapshot. Interactive GDB sessions require a separate grant.",
+      "核对探针和授权后，读取受支持芯片的寄存器快照。交互调试需另行授权并连接本地 GDB。"),
+    guide: "debug/#snapshot", link: t("See a snapshot", "查看双核快照"),
   },
   firmware: {
     detail: t("Review the image offline and check it against the host grant. Recover the result by task ID if the connection drops.",
       "离线检查镜像，再与主机授权比对。烧录时断线，可用原任务 ID 和回执查回结果。"),
-    step: "verify", link: t("Check a receipt", "查询任务回执"),
+    guide: "recovery/#query", link: t("Check a receipt", "查询任务回执"),
   },
   dashboard: {
     detail: t("See who holds a port in Dashboard. Pause a USB group or approve a workstation in Dashboard or LuCI.",
       "从终端仪表盘查看端口占用。在仪表盘或 LuCI 中暂停整个 USB 设备组，或批准工作站配对。"),
-    step: "pair", link: t("See pairing", "查看配对"),
+    guide: "host/#pair", link: t("See pairing", "查看配对"),
   },
 };
 ---
@@ -40,16 +39,16 @@ const examples = {
   </div>
   <div class="workflow-grid">
     {workflows.map(([slug,en,cn]) => {
-      const {detail, step, link} = examples[slug as keyof typeof examples];
+      const {detail, guide, link} = examples[slug as keyof typeof examples];
       return (
         <article>
           <a class="guide" href={base+"/docs/"+slug+"/"}>
             <h3>{t(en,cn)}<ArrowUpRight size={21}/></h3>
             <p>{detail}</p>
           </a>
-          <a class="specimen" href={base+"/demo/#"+step} aria-label={link}>
+          <a class="specimen" href={base+"/docs/"+guide} aria-label={link}>
             <Illustration {slug} />
-            <span><Play size={14} fill="currentColor"/>{link}</span>
+            <span><ArrowUpRight size={15}/>{link}</span>
           </a>
         </article>
       );

@@ -1,0 +1,29 @@
+---
+const outline = "M0 9 9 0H183L192 9V85L183 94H9L0 85Z";
+---
+<g stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round">
+  <path d={outline} transform="translate(8 10)" fill="#0b5e67"/>
+  <path d={outline} fill="#28b8b0"/>
+  <g fill="none" stroke="var(--paper)" stroke-width="2.5">
+    <path d="M14 47H41L63 25H102M45 74H56L79 51H163M28 69H38L65 42H94M129 41L141 29H168" />
+    <path d="M33 23H44L66 45M120 63H152L164 75" />
+  </g>
+  {[10,84].map(y => (
+    <g transform={"translate(0 "+y+")"}>
+      <circle cx="12" r="4" fill="var(--paper)"/><circle cx="180" r="4" fill="var(--paper)"/>
+      <rect x="29" y="-4" width="134" height="8" fill="var(--ink)"/>
+      <path d="M32 0H161" stroke="var(--signal-light)" stroke-width="5" stroke-dasharray="6 8"/>
+    </g>
+  ))}
+  <path d="M-4 33H24L30 39V55L24 61H-4Z" fill="#e0f2f2"/>
+  <path d="M-3 34V60M14 38V44M14 50V56" fill="none" stroke-width="4"/>
+  <g transform="translate(99 47)">
+    <path d="M-21 -28H21M-21 28H21M-28 -21V21M28 -21V21" stroke-width="9" stroke-dasharray="4 5"/>
+    <rect x="-25" y="-24" width="50" height="48" fill="var(--ink)"/>
+    <rect x="-22" y="-21" width="41" height="39" stroke="#648290" fill="#263744"/>
+    <circle cx="-13" cy="-12" r="3" fill="var(--paper)" stroke="none"/>
+  </g>
+  <rect x="146" y="30" width="24" height="34" fill="#0b5e67"/>
+  <path d="M41 28H56M41 60H56" stroke-width="8"/>
+  <path d="M145 48H171" stroke="var(--ink)" stroke-width="7" stroke-dasharray="4 4"/>
+</g>

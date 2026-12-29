@@ -13,7 +13,7 @@ export const taskMenu = [serial, exchange, debug, firmware, recovery, dashboard]
 export const groups = [
   ["Get started", "开始使用", [
     ["index", "How LabDock works", "LabDock 工作原理"],
-    ["start", "Try without hardware", "构建与本机试用"],
+    ["start", "Install and try locally", "安装与本机试用"],
   ]],
   ["Connect a bench", "连接实验台", [
     ["host", "Host and pair", "托管与配对"],

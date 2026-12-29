@@ -3,7 +3,11 @@ title: How LabDock works
 description: Choose a device host, pair a workstation and find the right USB interface for each operation.
 ---
 
-Leave the board plugged into a **device host**. It runs `labdock serve`, opens USB devices and owns each programming task. Run the same executable on your **workstation** to see the inventory, join a console or submit a task. The two machines communicate over Tailscale.
+LabDock links your workstation to the bench over Tailscale. Leave boards connected at the bench while builds and long tests run elsewhere.
+
+- **Workstation.** [Pair the client](./host/#pair) so scripts and agents can list devices, collect logs and use authorized debugging and programming operations.
+- **Device host.** Run `labdock serve` on Linux, macOS or an [OpenWrt router with USB](./openwrt/). The host manages USB interfaces and programming tasks.
+- **Monitoring.** Run [`labdock dashboard`](./dashboard/#inspect) in a paired terminal. If your agent supports mobile chat, ask the [agent on your workstation](./agent/#observe) for results from your phone.
 
 ## Choose a starting point {#start}
 
@@ -13,7 +17,7 @@ Leave the board plugged into a **device host**. It runs `labdock serve`, opens U
 | A board on a desktop or router | [Start a desktop host](./host/) or [configure OpenWrt](./openwrt/). Check that the USB serial port appears. |
 | A team with a running host | [Pair your workstation](./host/#pair) and [check the board](./hardware/#identity) before opening a port. |
 
-The [ESP32-S3 demo](../demo/) runs in the browser. The local example runs a real client and server with simulated devices. Only a physical host can tell you which interfaces your board exposes.
+In the [shared console lab](../demo/), two terminals exchange input control in a browser simulation. The local example runs a real client and server with simulated devices. Only a physical host can tell you which interfaces your board exposes.
 
 ## Choose the operation {#workflows}
 
@@ -30,3 +34,7 @@ A USB group can contain a serial port and a debug probe. Open [Dashboard](./dash
 ## Automate a task {#automation}
 
 Scripts can read [JSON events and summaries](./cli/#output). The [Agent Skill](./agent/) explains how to choose a target and when to stop. If a result is unclear, [check the last known state](./troubleshooting/) before sending anything else.
+
+## Source and license {#license}
+
+[LabDock source code](https://github.com/chihosin/labdock) and original documentation are licensed under [GPL-3.0-or-later](https://github.com/chihosin/labdock/blob/main/LICENSE). Copyright © 2026 Chiho Sin. Reused website code, fonts and icons retain their respective licenses. See the [website notices](https://labdock.chihosin.ink/notices.txt).

@@ -3,7 +3,11 @@ title: LabDock 工作原理
 description: 了解设备主机和工作站各自负责什么，按场景选择入门路径和操作接口。
 ---
 
-开发板通过 USB 接在**设备主机**上。主机运行 `labdock serve`，负责打开设备、维护串口会话和执行烧录任务。你在**工作站**上用同一个程序查看清单、加入控制台或提交任务。两端通过 Tailscale 通信。
+LabDock 通过 Tailscale 连接开发机与实验台。板卡留在原地，编译和测试可以在另一台机器上进行。
+
+- **开发机**[配对后](./host/#pair)，脚本和 Agent 就能读取设备清单、采集日志，并按授权调试或烧录。
+- **设备主机**运行 `labdock serve`，管理 USB 接口和烧录任务。可用 Linux 或 macOS 电脑，也可用[带 USB 的 OpenWrt 软路由](./openwrt/)。
+- **查看进展**时，在已配对的终端运行 [`labdock dashboard`](./dashboard/#inspect)。如果支持手机对话，还可以向[开发机上的 Agent](./agent/#observe) 询问结果。
 
 ## 选择入门路径 {#start}
 
@@ -13,7 +17,7 @@ description: 了解设备主机和工作站各自负责什么，按场景选择�
 | 开发板接在电脑或路由器上 | [启动桌面主机](./host/)或[配置 OpenWrt](./openwrt/)，确认 USB 串口出现在清单里。 |
 | 团队已有设备主机 | [配对工作站](./host/#pair)，打开端口前先[核对开发板](./hardware/#identity)。 |
 
-[ESP32-S3 演示](../demo/)只在浏览器里播放。本机试用会启动真实的客户端和服务端，设备由软件模拟。实机提供哪些接口，要看连接开发板的主机清单。
+在[串口体验](../demo/)中，可以用浏览器模拟两个终端交接输入权。本机试用会启动真实的客户端和服务端，设备由软件模拟。实机提供哪些接口，要看连接开发板的主机清单。
 
 ## 选择操作和接口 {#workflows}
 
@@ -30,3 +34,7 @@ description: 了解设备主机和工作站各自负责什么，按场景选择�
 ## 自动执行任务 {#automation}
 
 脚本可读取 [JSON 事件和摘要](./cli/#output)。[Agent Skill](./agent/) 帮助助手选择目标、判断何时停止。结果不明确时，先[排查上一次操作](./troubleshooting/)，避免重复发送。
+
+## 源码与许可 {#license}
+
+[LabDock 源码](https://github.com/chihosin/labdock)和原创文档采用 [GPL-3.0-or-later](https://github.com/chihosin/labdock/blob/main/LICENSE) 许可。版权所有 © 2026 Chiho Sin。网站复用的代码、字体和图标保留各自的许可，详见[网站声明](https://labdock.chihosin.ink/notices.txt)。

@@ -1,43 +1,26 @@
 ---
-title: Try LabDock without hardware
-description: Build the CLI on Linux or macOS and send ping through a simulated serial port on loopback.
+title: Install LabDock and try it locally
+description: Run the installer on macOS or Linux, then start a simulated host and check a serial reply in two terminals.
 ---
 
-Open two terminals on the same computer. One runs a simulated device host. The other sends `ping` and checks the bytes that come back. You can leave Tailscale disconnected.
+Test the client and host on one computer without a board or a Tailscale connection. If both terminals already recognize `labdock --version`, [start the simulated host](#fixture). For a router, use the [OpenWrt guide](../openwrt/#prepare).
 
-## Install a prebuilt release {#channels}
+## Install on macOS or Linux {#channels}
 
-On macOS and Linux, use the installer as a regular user. The first command requires a published Stable release. If none is available, select Main below or [build from source](#build).
+The installer fetches the [latest stable release on GitHub](https://github.com/chihosin/labdock/releases). Run this command as a regular user.
 
 ```sh
 curl -fsSL https://labdock.chihosin.ink/install.sh | sh
+```
+
+The script detects the operating system and CPU (arm64 or x86_64), verifies the downloads and links `~/.local/bin/labdock` to `~/.local/share/labdock/current/labdock`. If you see `no stable release available`, check whether a stable release is public.
+
+## Check the installation {#install}
+
+Open two terminals and run these commands in each. The installer leaves your shell configuration unchanged. The `export` only affects the current shell.
+
+```sh
 export PATH="$HOME/.local/bin:$PATH"
-labdock --version
-```
-
-If you want a development build, choose a published Main build with the following command. Main follows verified builds of the main branch. Nightly is scheduled daily at 02:23 UTC+8.
-
-```sh
-curl -fsSL https://labdock.chihosin.ink/install.sh | sh -s -- --channel main
-```
-
-Put `~/.local/bin` first on `PATH` in both terminals. Check `labdock --version`, then [start the host](#fixture). For later updates, `labdock update` follows the installed channel. Preview a switch with `labdock update --channel nightly --check`. Only run `labdock update --channel nightly` or `labdock update --channel stable` when you intend to switch. An explicit switch can install an older version.
-
-## Build on Linux or macOS {#build}
-
-If `labdock --version` already works in both terminals, [start the host](#fixture). Otherwise, install Git, Python 3 and Rust 1.100.1 with Cargo. Run these commands as your regular user.
-
-```sh
-git clone https://github.com/chihosin/labdock.git
-cd labdock
-python3 packaging/probes.py
-cargo build --release --locked
-```
-
-For a temporary trial, open the repository root in **both terminals** and run the next block in each. The change to `PATH` lasts for this shell only.
-
-```sh
-export PATH="$PWD/target/release:$PATH"
 labdock --version
 ```
 
@@ -74,16 +57,22 @@ The host acknowledges the write with `ack`. The `data` event carries the echo. I
 
 Press **Ctrl+C** in terminal 1 to stop the host.
 
-## Keep the CLI {#install}
+## Update or remove LabDock {#update}
 
-To keep this build, run the installer from the repository root. It links `~/.local/bin/labdock` to the managed version. Put that directory first on your shell's search path.
+Run `labdock update --check` to check for updates, then `labdock update` to apply one. Updates follow the installed channel by default. Main and Nightly require their own published builds and channel indexes. Restart a running desktop host when idle to load the new binary.
+
+Use `labdock uninstall` to remove the managed CLI. Pairing state and receipts are preserved. The [Agent Skill](../agent/#install) is installed and removed separately.
+
+## Optional source build {#build}
+
+To modify or verify the code locally, use Git, Python 3.11 or later, and Rust 1.100.1 with Cargo.
 
 ```sh
+git clone https://github.com/chihosin/labdock.git
+cd labdock
+python3 packaging/probes.py
+cargo build --release --locked
 sh install.sh
-export PATH="$HOME/.local/bin:$PATH"
-labdock --version
 ```
 
-After updating the checkout, rerun `python3 packaging/probes.py` before rebuilding. For prebuilt packages, match the installer to a [published release](https://github.com/chihosin/labdock/releases). Check the [installation guide](https://github.com/chihosin/labdock/blob/main/packaging/README.md) for offline builds and rollback.
-
-Next, [pair with a physical host](../host/) or [watch the browser demo](../../demo/).
+The repository’s `install.sh` installs the local `target/release/labdock`. After updating the checkout, repeat the patch, build and install steps, then [check the version](#install).

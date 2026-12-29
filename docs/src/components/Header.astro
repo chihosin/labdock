@@ -34,7 +34,7 @@ const icons = { serial: Terminal, exchange: ScrollText, debug: Bug, firmware: Cp
         })}
       </div>
     </details>
-    <a href={prefix + "/demo/"} aria-current={path.includes("/demo/") ? "true" : undefined}><Roll>{zh ? "演示" : "Demo"}</Roll></a>
+    <a href={prefix + "/demo/"} aria-current={path.includes("/demo/") ? "true" : undefined}><Roll>{zh ? "串口体验" : "Console lab"}</Roll></a>
     <a href={prefix + "/docs/cli/"}><Roll>CLI</Roll></a>
   </div>
   <div class="tools">
@@ -48,7 +48,7 @@ const icons = { serial: Terminal, exchange: ScrollText, debug: Bug, firmware: Cp
         <a href={prefix + "/docs/"}><Roll>{zh ? "文档" : "Docs"}</Roll></a>
         {taskMenu.map(([slug, en, cn]) => <a href={prefix + "/docs/" + slug + "/"}><Roll>{zh ? cn : en}</Roll></a>)}
         <a href={prefix + "/docs/start/"}><Roll>{zh ? "快速开始" : "Get started"}</Roll></a>
-        <a href={prefix + "/demo/"}><Roll>{zh ? "演示" : "Demo"}</Roll></a>
+        <a href={prefix + "/demo/"}><Roll>{zh ? "串口体验" : "Console lab"}</Roll></a>
         <a href={prefix + "/docs/cli/"}><Roll>CLI</Roll></a>
         <a href={repository}><Roll>GitHub</Roll></a>
       </div>
