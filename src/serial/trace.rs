@@ -130,7 +130,26 @@ struct Window {
 }
 
 #[derive(Default, Serialize)]
+pub(crate) struct Setup {
+    pub inventory_us: u64,
+    pub handshake_us: u64,
+    pub ready_us: u64,
+}
+
+#[derive(Default, Serialize)]
+struct QuicSample {
+    rtt_us: u64,
+    lost_packets: u64,
+    sent_packets: u64,
+}
+
+#[derive(Default, Serialize)]
 struct Report {
+    transport: &'static str,
+    requested: Option<&'static str>,
+    fallback: Option<&'static str>,
+    setup: Option<Setup>,
+    quic: Option<QuicSample>,
     platform: &'static str,
     sample_period_ms: u64,
     max_sample_gap_us: u64,
@@ -158,6 +177,8 @@ struct Session {
     report: Report,
     start: Instant,
     socket: Option<OwnedFd>,
+    #[cfg(feature = "quic")]
+    quic: Option<quinn::Connection>,
     output: Option<(PathBuf, SemaphorePermit<'static>)>,
 }
 
@@ -181,6 +202,41 @@ pub(crate) fn identify(request: &mut Value) {
 
 impl Capture {
     pub(crate) fn new(stream: &TcpStream, request: &Value, side: &'static str) -> Self {
+        let mut capture = Self::begin(request, side);
+        if let Some(s) = capture.0.as_mut() {
+            s.socket = stream.as_fd().try_clone_to_owned().ok();
+        }
+        capture
+    }
+
+    #[cfg(feature = "quic")]
+    pub(crate) fn quic(
+        connection: &quinn::Connection,
+        request: &Value,
+        side: &'static str,
+    ) -> Self {
+        let mut capture = Self::begin(request, side);
+        if let Some(s) = capture.0.as_mut() {
+            s.quic = Some(connection.clone());
+            s.report.transport = "quic";
+        }
+        capture
+    }
+
+    pub(crate) fn setup(
+        &mut self,
+        requested: &'static str,
+        fallback: Option<&'static str>,
+        setup: Setup,
+    ) {
+        if let Some(s) = self.0.as_mut() {
+            s.report.requested = Some(requested);
+            s.report.fallback = fallback;
+            s.report.setup = Some(setup);
+        }
+    }
+
+    fn begin(request: &Value, side: &'static str) -> Self {
         static GENERATION: AtomicU64 = AtomicU64::new(1);
         static SLOTS: Semaphore = Semaphore::const_new(REPORT_LIMIT);
         if request["op"] != "serial" {
@@ -193,6 +249,7 @@ impl Capture {
             return Self(None);
         };
         let report = Report {
+            transport: "tcp",
             platform: std::env::consts::OS,
             sample_period_ms: INTERVAL_MS,
             stall_threshold_us: STALL_US,
@@ -210,7 +267,9 @@ impl Capture {
         Self(Some(Box::new(Session {
             report,
             output: Some((dir, permit)),
-            socket: stream.as_fd().try_clone_to_owned().ok(),
+            socket: None,
+            #[cfg(feature = "quic")]
+            quic: None,
             start: Instant::now(),
         })))
     }
@@ -292,6 +351,16 @@ impl Session {
 
     fn sample(&mut self) {
         let us = self.start.elapsed().as_micros() as u64;
+        #[cfg(feature = "quic")]
+        if let Some(c) = &self.quic {
+            let stats = c.stats().path;
+            self.report.quic = Some(QuicSample {
+                rtt_us: c.rtt().as_micros() as u64,
+                lost_packets: stats.lost_packets,
+                sent_packets: stats.sent_packets,
+            });
+            return;
+        }
         let sample = tcp::sample(self.socket.as_ref(), us);
         let r = &mut self.report;
         if let Some(prev) = r.tcp.back() {

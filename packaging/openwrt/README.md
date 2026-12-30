@@ -190,7 +190,7 @@ The daemon needs neither a browser nor a separate web server.
    `ubus -v list labdock` and `ubus call labdock status '{}'`.
 3. Grant the `luci-app-labdock` group to intended users only.
    Read permits status. Management needs read and write. Write permissions cover
-   alias, publish, drain, stop, start, clients, client and console. Client lists
+   alias, publish, drain, stop, start, clients, client, serial_transport and console. Client lists
    include pending codes and require write access. No method accepts
    device paths, service names, host shell commands or firmware images. Keep status
    snapshots private as they identify interfaces and the listener.
@@ -234,3 +234,24 @@ A rollback to a build predating local administration must also restore
 the earlier init script before starting it. Check the effective allowlist
 first. An older binary may ignore paused groups. Keep such groups out of
 the supervisor's allowlist before any downgrade. Preserve durable state.
+
+## Optional QUIC
+
+Official packages include QUIC. It starts disabled on a new host.
+For custom builds, enable the `quic` feature on both ends.
+In **概览** under **远程串口桥接**,
+choose **启用 QUIC** while the owner is idle. Verify the UDP port and active
+TCP and QUIC counts. Give only approved clients access to UDP on the TCP
+port. A TCP grant alone leaves UDP blocked. LabDock changes no network rules.
+
+Only the local owner can change `serial_transport`. The write requires
+the current revision, no drain, no busy interfaces, and no pending receipts.
+The owner stores `state/serial-quic.json` privately. A missing file means
+off. The switch takes effect without restarting procd. A bind failure
+during startup leaves TCP available once the tunnel exists. Check the
+tunnel and port, then use **重试 UDP 监听** if needed.
+
+Before rollback, choose **关闭 QUIC** and verify **未监听**. A TCP-only
+binary ignores the setting. A later capable build can read it again.
+Headless owners using `--serial-quic` should remove the flag first.
+Do not combine the headless flag with managed state or `--local-admin`.

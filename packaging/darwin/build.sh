@@ -32,4 +32,4 @@ export TARGET_CC="$here/cc.sh" TARGET_AR="zig ar"
 export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=rust-lld
 export CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER=rust-lld
 export DARWIN_ARCH=${target%%-*}
-cargo build --release --locked --target "$target"
+cargo build --release --locked --features quic --target "$target"

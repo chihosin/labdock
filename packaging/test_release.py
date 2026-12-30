@@ -42,6 +42,7 @@ class Release(unittest.TestCase):
                 "packaging/openwrt/setup.sh",
                 *probes.INPUTS,
                 "src/old.rs",
+                "engineering/plans/active/private.md",
             ):
                 file = root / name
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -53,6 +54,7 @@ class Release(unittest.TestCase):
             files = sources.project_files(True)
             self.assertIn(Path("src/new.rs"), files)
             self.assertNotIn(Path("src/old.rs"), files)
+            self.assertNotIn(Path("engineering/plans/active/private.md"), files)
             for required in ("build.rs", "src/main.rs", *probes.INPUTS):
                 (root / required).unlink()
                 with self.assertRaisesRegex(ValueError, "missing release input"):

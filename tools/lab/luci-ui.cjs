@@ -11,6 +11,7 @@ async function run(browser, write) {
     await page.evaluate(async ({ source, write }) => {
         const row = { id: 'serial-one', group_id: 'serial-one', alias: '<img src=x onerror=alert(1)>', state: 'online', published: true };
         window.data = {
+            serial_transport: {available:true, enabled:false, listening:false, port:48200, tcp:0, quic:0},
             running: true, ok: true, revision: 'first', interfaces: [row, { ...row, id: 'probe-one', alias: '调试口' }],
             history: [{ id: 'old-boot', archived: true, programmed: false, verification: 'rom_md5', state: 'succeeded' }],
             tasks: [{ id: 'task', programmed: true, verification: 'readback', state: 'succeeded' }],
@@ -24,6 +25,9 @@ async function run(browser, write) {
                 {id:'old',name:'<script>',ip:'100.64.0.7'}
             ]};
             if (d.method === 'status') { reads++; return structuredClone(window.data); }
+            if (d.method === 'serial_transport') {
+                window.data.serial_transport.enabled = window.data.serial_transport.listening = args[1];
+            }
             window.calls.push([d.method, ...args]);
             return {ok:true};
         } };
@@ -46,6 +50,20 @@ async function run(browser, write) {
     const contains = async text => assert.ok((await page.locator('body').innerText()).includes(text), text);
     assert.equal(await page.locator('.labdock-header h2').innerText(), 'LabDock');
     await contains(write ? '读写' : '只读');
+    await contains('UDP 监听');
+    assert.equal(await page.getByText('启用 QUIC', {exact:true}).count(), Number(write));
+    if (write) {
+        await click('启用 QUIC');
+        await contains('端口 48200');
+        await page.evaluate(async () => { window.data.serial_transport.quic = 1; await window.refresh(); });
+        assert.ok(await page.getByText('关闭 QUIC', {exact:true}).isDisabled());
+        await page.evaluate(async () => { window.data.serial_transport.quic = 0; await window.refresh(); });
+        await click('关闭 QUIC');
+        await contains('未监听');
+        assert.deepEqual(await page.evaluate(() => window.calls.splice(0)), [
+            ['serial_transport', 'first', true], ['serial_transport', 'first', false]
+        ]);
+    }
     await click('设备');
     assert.equal(await page.locator('img').count(), 0);
     const check = page.getByRole('checkbox');

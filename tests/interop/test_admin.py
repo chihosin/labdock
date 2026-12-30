@@ -19,13 +19,13 @@ ROOT = Path(__file__).resolve().parents[2] / "packaging/openwrt/luci/root"
 
 class Admin(unittest.TestCase):
     @contextmanager
-    def host(self, paired=False, extra=(), fixture=False):
+    def host(self, paired=False, extra=(), fixture=False, bind="127.0.0.1:0"):
         with subprocess.Popen(
             [
                 BIN,
                 "serve",
                 "--bind",
-                "127.0.0.1:0",
+                bind,
                 "--state-dir",
                 self.state,
                 "--staging-dir",
@@ -671,6 +671,7 @@ class Admin(unittest.TestCase):
             {
                 "alias",
                 "publish",
+                "serial_transport",
                 "drain",
                 "stop",
                 "start",

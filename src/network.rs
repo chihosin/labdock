@@ -81,8 +81,16 @@ pub fn refresh(listener: &mut TcpListener, index: &mut u32) -> Result<()> {
 }
 
 fn tunnel_listener(bind: SocketAddr, index: u32) -> Result<TcpListener> {
-    use std::os::fd::AsRawFd;
     let socket = tokio::net::TcpSocket::new_v4()?;
+    bind_tunnel(&socket, index)?;
+    let listener = listen_v4(socket, bind)?;
+    if interface(bind)? != Some(index) {
+        return Err("tunnel changed".into());
+    }
+    Ok(listener)
+}
+
+fn bind_tunnel(socket: &impl std::os::fd::AsRawFd, _index: u32) -> Result<()> {
     #[cfg(target_os = "linux")]
     let rc = unsafe {
         let dev = c"tailscale0";
@@ -100,21 +108,36 @@ fn tunnel_listener(bind: SocketAddr, index: u32) -> Result<TcpListener> {
             socket.as_raw_fd(),
             libc::IPPROTO_IP,
             libc::IP_BOUND_IF,
-            (&index as *const u32).cast(),
+            (&_index as *const u32).cast(),
             4,
         )
     };
     if rc != 0 {
         return Err(std::io::Error::last_os_error().into());
     }
-    let listener = listen_v4(socket, bind)?;
-    if interface(bind)? != Some(index) {
-        return Err("tunnel changed".into());
-    }
-    Ok(listener)
+    Ok(())
 }
 
-fn interface(bind: SocketAddr) -> Result<Option<u32>> {
+#[cfg(feature = "quic")]
+pub(crate) fn udp(bind: SocketAddr, index: Option<u32>) -> Result<std::net::UdpSocket> {
+    validate_address(bind)?;
+    let socket = socket2::Socket::new(
+        socket2::Domain::for_address(bind),
+        socket2::Type::DGRAM,
+        None,
+    )?;
+    if !bind.ip().is_loopback() {
+        bind_tunnel(&socket, index.ok_or("missing tunnel")?)?;
+    }
+    socket.set_nonblocking(true)?;
+    socket.bind(&bind.into())?;
+    if interface(bind)? != index {
+        return Err("tunnel changed".into());
+    }
+    Ok(socket.into())
+}
+
+pub(crate) fn interface(bind: SocketAddr) -> Result<Option<u32>> {
     let mut list = std::ptr::null_mut();
     if unsafe { libc::getifaddrs(&mut list) } != 0 {
         return Err(std::io::Error::last_os_error().into());

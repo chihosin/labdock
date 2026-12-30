@@ -171,13 +171,14 @@ pub(super) async fn serve(
     let identity = request["expected_identity"].clone();
     let device = async move {
         if service.physical {
-            crate::hardware::live::console(
+            crate::hardware::live::open_serial(
                 &mut backend,
                 request,
                 service.instance,
                 &service.endpoints,
                 service.grants.clone(),
                 &service.draining,
+                || true,
             )
             .await
         } else {

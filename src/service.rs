@@ -2,6 +2,7 @@ pub(crate) mod admin;
 mod discovery;
 mod operator;
 pub(crate) mod shared;
+mod transport;
 use crate::{Result, registry::Registry, serial, state::Directory, wire};
 use serde_json::{Value, json};
 use std::sync::{
@@ -37,6 +38,7 @@ pub(crate) fn with_tasks(mut inventory: Value, mut tasks: Value) -> Value {
 
 #[derive(Clone)]
 struct Service {
+    transport: Arc<std::sync::Mutex<transport::Transport>>,
     access: Option<crate::management::Access>,
     require_pairing: bool,
     instance: Uuid,
@@ -175,6 +177,19 @@ async fn handle(
             Err(code) => return wire::send(&mut stream, &error(code)).await,
         }
     }
+    if request["op"] == "serial" && request.get("console").is_none() {
+        let capture = serial::trace::Capture::new(&stream, &request, "server");
+        return service
+            .direct(&mut stream, request, capture, false, || {
+                auth.as_ref().is_none_or(|a| {
+                    service
+                        .access
+                        .as_ref()
+                        .is_some_and(|access| access.authorized(a.id))
+                })
+            })
+            .await;
+    }
     if !service.storage_intact() {
         service.freeze();
     }
@@ -200,6 +215,42 @@ async fn handle(
     } else {
         Value::Null
     };
+    #[cfg(feature = "quic")]
+    if request["op"] == "list"
+        && request.get("then").is_none()
+        && request["serial_quic_v1"] == true
+        && !draining
+        && let Some(auth) = &auth
+        && service.offer().is_some()
+    {
+        let inv = if service.physical {
+            let Some(inv) = crate::hardware::live::serial_inventory(
+                &service.endpoints,
+                instance,
+                service.grants.clone(),
+            )
+            .await
+            else {
+                return wire::send(&mut stream, &error("discovery_failed")).await;
+            };
+            inv
+        } else {
+            fixture_inventory(&service, false, std::time::Instant::now())
+        };
+        let mut inv = with_tasks(inv, tasks);
+        if !service
+            .access
+            .as_ref()
+            .is_some_and(|a| a.authorized(auth.id))
+            || service.draining.load(Ordering::Acquire)
+        {
+            return wire::send(&mut stream, &error("forbidden")).await;
+        }
+        if let Some(offer) = service.offer() {
+            inv["serial_quic_v1"] = json!(offer);
+        }
+        return wire::send(&mut stream, &inv).await;
+    }
     if service.physical {
         let _permit = if matches!(
             request["op"].as_str(),
@@ -281,7 +332,7 @@ async fn handle(
             let inventory = fixture_inventory(&service, draining, start);
             with_tasks(inventory, tasks)
         }
-        Some("upgrade" | "serial" | "debug") => {
+        Some("upgrade" | "debug") => {
             let Ok(_permit) = service.streams.try_acquire() else {
                 return wire::send(&mut stream, &error("busy")).await;
             };
@@ -302,23 +353,7 @@ async fn handle(
                 return crate::debug::serve(&mut stream, &request, &service.endpoints, instance)
                     .await;
             }
-            if request["op"] == "serial" {
-                let id = request["interface"].as_str().unwrap_or("");
-                let owner = request["controller"].as_str().unwrap_or("");
-                match service.endpoints.acquire(id, owner, "serial") {
-                    Ok(lease) => {
-                        return serial::trace::Capture::new(&stream, &request, "server")
-                            .run(serial::echo(
-                                &mut stream,
-                                &request,
-                                lease,
-                                service.gaps.subscribe(),
-                            ))
-                            .await;
-                    }
-                    Err(code) => error(code),
-                }
-            } else if request["expected_instance_id"] != instance.to_string() {
+            if request["expected_instance_id"] != instance.to_string() {
                 error("instance_changed")
             } else if request["version"] != 2
                 || !matches!(request["purpose"].as_str(), Some("raw" | "echo"))
@@ -348,6 +383,70 @@ async fn handle(
 }
 
 impl Service {
+    async fn direct(
+        &self,
+        stream: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
+        request: Value,
+        capture: serial::trace::Capture,
+        quic: bool,
+        authorized: impl Fn() -> bool,
+    ) -> io::Result<()> {
+        if !self.storage_intact() {
+            self.freeze();
+        }
+        if self.draining.load(Ordering::Acquire) {
+            return wire::send(stream, &error("busy")).await;
+        }
+        if request
+            .get("expected_instance_id")
+            .is_some_and(|v| v != &self.instance.to_string())
+        {
+            return wire::send(stream, &error("instance_changed")).await;
+        }
+        let Ok(_permit) = self.streams.try_acquire() else {
+            return wire::send(stream, &error("busy")).await;
+        };
+        let count = if quic {
+            self.transport().quic.clone()
+        } else {
+            self.transport().tcp.clone()
+        };
+        count.fetch_add(1, Ordering::Relaxed);
+        let _active = transport::Active(count);
+        if self.physical {
+            if request["action"] == "dual" {
+                return wire::send(stream, &error("unsupported")).await;
+            }
+            return capture
+                .run(crate::hardware::live::open_serial(
+                    stream,
+                    request,
+                    self.instance,
+                    &self.endpoints,
+                    self.grants.clone(),
+                    &self.draining,
+                    || authorized() && self.storage_intact(),
+                ))
+                .await;
+        }
+        if request
+            .get("expected_identity")
+            .is_some_and(|v| v != &request["interface"])
+        {
+            return wire::send(stream, &error("identity")).await;
+        }
+        let id = request["interface"].as_str().unwrap_or("");
+        let owner = request["controller"].as_str().unwrap_or("");
+        match self.endpoints.acquire(id, owner, "serial") {
+            Ok(lease) => {
+                capture
+                    .run(serial::echo(stream, &request, lease, self.gaps.subscribe()))
+                    .await
+            }
+            Err(code) => wire::send(stream, &error(code)).await,
+        }
+    }
+
     fn storage_intact(&self) -> bool {
         self.locks.iter().all(Directory::intact)
     }
@@ -389,6 +488,7 @@ pub struct Storage {
     pub server_name: String,
     pub resume_picker: bool,
     pub admin: bool,
+    pub serial_quic: bool,
     pub state: Option<std::path::PathBuf>,
     pub scratch: Option<std::path::PathBuf>,
     pub limit: usize,
@@ -444,7 +544,7 @@ pub async fn serve(
             .collect::<Result<Vec<_>>>()?,
     );
     let access = state
-        .filter(|_| physical)
+        .filter(|_| physical || require_pairing || storage.admin)
         .map(|dir| crate::management::Access::load(dir, &storage.server_name))
         .transpose()?;
     if physical && let Some(dir) = storage.scratch.as_deref() {
@@ -509,6 +609,14 @@ pub async fn serve(
         admin::restore(&endpoints, state)?;
     }
     let mut service = Service {
+        transport: Arc::new(std::sync::Mutex::new(transport::Transport::new(
+            listener.local_addr()?,
+            instance,
+            tunnel,
+            state,
+            storage.admin,
+            storage.serial_quic,
+        )?)),
         access,
         require_pairing,
         instance,
@@ -534,6 +642,7 @@ pub async fn serve(
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut clients = JoinSet::<io::Result<()>>::new();
 
+    let mut quic_tasks = JoinSet::new();
     let mut manager = admin::Manager::new(
         storage
             .scratch
@@ -561,6 +670,9 @@ pub async fn serve(
     let mut observations = discovery::observe(&service);
     let mut panel_error = None;
     loop {
+        while let Some(result) = quic_tasks.try_join_next() {
+            let _ = result?;
+        }
         tokio::select! {
             Some(call)=calls.recv()=>{
                 if manager.remote(call,&mut service,&mut clients).await {
@@ -577,12 +689,15 @@ pub async fn serve(
                     Err(e)=>{panel_error=Some(e);break}
                 }
             }
-            _=network.tick(),if storage.wait_network && tunnel.is_some()=>{
+            _=service.accept_quic(&mut quic_tasks)=>{},
+            _=network.tick(),if (storage.wait_network && tunnel.is_some()) || service.transport().enabled()=>{
+
                 if let Some(index) = tunnel.as_mut()
                     && let Err(e) = crate::network::refresh(&mut listener, index)
                 {
                     eprintln!("LabDock: could not rebind tunnel: {e}");
                 }
+                service.transport().refresh(tunnel);
             }
             _=drain.recv()=>{
                 service.freeze();
@@ -602,6 +717,7 @@ pub async fn serve(
     if let Some(jobs) = &service.jobs {
         jobs.freeze();
     }
+    quic_tasks.shutdown().await;
     clients.shutdown().await;
     if let Some(jobs) = &service.jobs {
         jobs.drain().await;

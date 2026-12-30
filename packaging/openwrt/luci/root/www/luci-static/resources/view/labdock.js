@@ -17,12 +17,16 @@ var mutations = {
     client: method('client', ['revision', 'action', 'id', 'code']),
     alias: method('alias', ['revision', 'id', 'value']),
     publish: method('publish', ['revision', 'ids']),
+    serial_transport: method('serial_transport', ['revision', 'enabled']),
     drain: method('drain', ['revision']),
     stop: method('stop', ['revision']),
     start: method('start', [])
 };
-var actions = { client: '更新客户端配对', alias: '修改别名', publish: '更新发布范围', drain: '开始排空', stop: '停止服务', start: '启动服务' };
+var actions = { serial_transport: '更新串口传输', client: '更新客户端配对', alias: '修改别名', publish: '更新发布范围', drain: '开始排空', stop: '停止服务', start: '启动服务' };
 var errors = {
+    udp_unavailable: '无法监听 UDP，请检查端口和隧道。',
+    tunnel_unavailable: '隧道不可用，当前仅支持 TCP。',
+    unavailable: '当前版本不支持 QUIC。',
     expired: '请求已过期或客户端已断开，请重新配对。',
     wrong_code: '配对码不匹配，请重新核对。',
     limit: '已达到客户端数量上限。',
@@ -406,6 +410,28 @@ return view.extend({
                 ['连接地址', s.endpoint], ['实例', s.instance], ['活动接口', busy],
                 ['管理权限', writable ? '读写' : '只读']
             ]));
+            var transport = s.serial_transport;
+            if (transport) {
+                card.append(el('h4', '', '远程串口桥接'), facts([
+                    ['QUIC 设置', transport.available ? (transport.enabled ? '已启用' : '已关闭') : '不可用'],
+                    ['UDP 监听', transport.listening ? '端口 ' + transport.port : '未监听'],
+                    ['活动连接', 'TCP ' + transport.tcp + ' · QUIC ' + transport.quic]
+                ]));
+                if (transport.error) card.append(el('p', 'labdock-warning', errors[transport.error] || 'UDP 不可用。'));
+                if (writable && transport.available) {
+                    function toggle(title, enabled) {
+                        var control = button(title, function() {
+                            apply('serial_transport', [s.revision, enabled]);
+                        });
+                        control.disabled = !canEdit || s.draining || !!busy || !!s.pending ||
+                            !!transport.tcp || !!transport.quic;
+                        card.append(control);
+                    }
+                    toggle(transport.enabled ? '关闭 QUIC' : '启用 QUIC', !transport.enabled);
+                    if (transport.enabled && !transport.listening) toggle('重试 UDP 监听', true);
+                    card.append(el('p', '', '仅影响新建的串口桥接。配对和设备列表仍使用 TCP。请单独核对 UDP 访问权限。'));
+                }
+            }
             card.append(el('p', '', s.draining ? '已停止接收新操作。等待现有连接退出并核实遗留记录。' :
                 '关闭页面不会停止服务。排空后需停止并重新启动才能恢复接入。'));
             if (canEdit && !s.draining) card.append(confirmAction('drain', '将拒绝新操作，现有连接可继续完成。'));

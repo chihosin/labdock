@@ -29,6 +29,18 @@ labdock bridge serial "$SERIAL_ID" --rfc2217
 
 数据流中断或连接丢失会结束桥接。交还端口前，关闭本地工具并确认租约已释放。
 
+## 选择远端传输方式 {#transport}
+
+三种本地接口均支持 `--transport auto|tcp|quic`，默认值为 `auto`。官方安装包已包含 QUIC，新主机默认关闭。使用前请完成配对并在主机上启用 QUIC。自行编译时，两端都需添加 `--features quic`。核对与 TCP 相同端口的 UDP 权限，通常为 48200。配对、设备发现和共享控制台仍使用 TCP。
+
+要让串口通道只使用 QUIC，可执行以下命令。
+
+```sh
+labdock bridge serial "$SERIAL_ID" --pty --transport quic
+```
+
+主机未提供 QUIC 时，自动模式直接使用 TCP。UDP 在 500 ms 内没有任何响应时，自动模式会新建一次经过认证的 TCP 连接。证书或认证失败会停止连接。开始请求串口后，LabDock 不再切换传输方式或重放写入。遇到 `delivery_unknown` 时，先核实设备状态。新建桥接时可用 `--transport tcp` 限定使用 TCP。
+
 ## 复位 ESP 开发板 {#reset}
 
 仅在板卡型号、接线和具体操作都已确认且获准时使用。先结束桥接。自动接线模式对 `303a:1001` 选择原生 USB，其他设备选择 UART。请独立核对 MCU 和 EN、BOOT 接线。

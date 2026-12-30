@@ -14,6 +14,8 @@ mod jobs;
 mod labels;
 mod management;
 mod network;
+#[cfg(feature = "quic")]
+mod quic;
 mod registry;
 mod serial;
 mod service;

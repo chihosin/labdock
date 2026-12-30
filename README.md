@@ -64,7 +64,7 @@ Repeat it after updating the checkout. See [offline builds](packaging/README.md)
 
 ```sh
 python3 packaging/probes.py
-cargo build --release --locked
+cargo build --release --locked --features quic
 sh install.sh
 labdock --version
 ```
@@ -358,6 +358,15 @@ check the result. See the [programming workflow](.agents/skills/labdock/SKILL.md
 Use `bridge serial` for compatibility with external tools. A bridge exposes
 a serial session and creates no flash task. LabDock never switches to a
 bridge automatically after a failure.
+
+Official builds include [QUIC serial bridges](engineering/protocol/serial-quic-v1.md).
+For a source build with the same support, use
+`cargo build --locked --release --features quic`.
+The host switch defaults to off. A headless owner can add `--serial-quic`
+to `serve --no-tui --state-dir DIR`. Use the [LuCI switch](packaging/openwrt/README.md#optional-quic)
+on a managed host. Check the UDP grant on the same port as TCP first.
+Pairing and discovery still require TCP. Append `--transport tcp` to
+skip UDP or `--transport quic` to require QUIC for a new bridge.
 
 Check the [physical protocol](engineering/protocol/physical.md) for the
 grant format, supported targets, write limits and recovery rules. USB

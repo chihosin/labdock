@@ -45,7 +45,7 @@ impl Adapter {
         .call(method, input)
     }
     pub(crate) fn run(self) -> Result<()> {
-        let methods = json!({"console":{"payload":""},"clients":{},"client":{"revision":"","action":"","id":"","code":""},"status":{},"alias":{"revision":"","id":"","value":""},"publish":{"revision":"","ids":""},"drain":{"revision":""},"stop":{"revision":""},"start":{}});
+        let methods = json!({"console":{"payload":""},"clients":{},"client":{"revision":"","action":"","id":"","code":""},"status":{},"serial_transport":{"revision":"","enabled":false},"alias":{"revision":"","id":"","value":""},"publish":{"revision":"","ids":""},"drain":{"revision":""},"stop":{"revision":""},"start":{}});
         if self.verb == "list" {
             println!("{methods}");
             return Ok(());
@@ -269,7 +269,7 @@ impl Manager {
         let mut scan = None;
         let reply = if method == "status" {
             scan = Some(service.clone());
-            json!({"ok":true,"running":true,"revision":self.revision,"instance":service.instance,"endpoint":self.address,"events":self.events})
+            json!({"ok":true,"running":true,"revision":self.revision,"instance":service.instance,"endpoint":self.address,"events":self.events,"serial_transport":service.transport().status()})
         } else if method == "clients" {
             json!({"ok":true,"instance":service.instance,"revision":self.revision,"clients":service.access.as_ref().map(|a|a.view())})
         } else if method == "start" {
@@ -310,6 +310,11 @@ impl Manager {
                 _ if draining || (busy && !matches!(method, "publication" | "labels")) => {
                     Err("busy")
                 }
+                "serial_transport" if pending(dir).ok() != Some(0) => Err("busy"),
+                "serial_transport" => data["enabled"]
+                    .as_bool()
+                    .ok_or("invalid")
+                    .and_then(|enabled| service.transport().change(dir, enabled)),
                 "restart" if pending(dir).ok() != Some(0) => Err("busy"),
                 "restart" => Ok(()),
                 "publication" => match (data["id"].as_str(), data["enabled"].as_bool()) {

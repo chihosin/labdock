@@ -2,6 +2,8 @@
 //! the selected Tailscale node (or the trusted local loopback).
 mod client;
 use crate::{Result, state::write_private, wire};
+#[cfg(feature = "quic")]
+pub(crate) use client::authenticate_quic;
 pub use client::{Clients, Pair, authenticate, endpoint, forget, hosts, select};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
@@ -21,7 +23,7 @@ use uuid::Uuid;
 
 const TTL: Duration = Duration::from_secs(120);
 const FILE: &str = "clients.json";
-fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
+pub(crate) fn read<T: serde::de::DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -58,6 +60,8 @@ struct Book {
     enrolled: bool,
     clients: Vec<Client>,
     pending: Vec<Pending>,
+    #[cfg(feature = "quic")]
+    quic: Vec<(Uuid, Weak<quinn::Connection>)>,
     connections: Vec<(Uuid, Weak<OwnedFd>)>,
 }
 impl Book {
@@ -65,9 +69,19 @@ impl Book {
         let now = Instant::now();
         self.pending
             .retain(|p| p.expires > now && !p.reply.is_closed());
+        #[cfg(feature = "quic")]
+        self.quic.retain(|(_, c)| c.strong_count() > 0);
         self.connections.retain(|(_, fd)| fd.strong_count() > 0);
     }
     fn disconnect(&self, id: Uuid) {
+        #[cfg(feature = "quic")]
+        for (who, weak) in &self.quic {
+            if *who == id
+                && let Some(c) = weak.upgrade()
+            {
+                c.close(1u8.into(), b"revoked");
+            }
+        }
         for (who, weak) in &self.connections {
             if *who == id
                 && let Some(fd) = weak.upgrade()
@@ -220,6 +234,30 @@ impl Access {
         } else if input["action"] == "revoke" {
             b.disconnect(id)
         }
+        Ok(())
+    }
+
+    #[cfg(feature = "quic")]
+    pub(crate) fn approve_quic(
+        &self,
+        id: Uuid,
+        connection: &Arc<quinn::Connection>,
+        message: &str,
+        signature: &[u8],
+    ) -> io::Result<()> {
+        let mut book = self.book.lock().unwrap();
+        book.prune();
+        let client = book
+            .clients
+            .iter()
+            .find(|c| c.id == id && c.ip == connection.remote_address().ip())
+            .ok_or_else(wire::invalid)?;
+        VerifyingKey::from_bytes(&client.public)
+            .and_then(|key| {
+                key.verify_strict(message.as_bytes(), &Signature::from_slice(signature)?)
+            })
+            .map_err(|_| wire::invalid())?;
+        book.quic.push((id, Arc::downgrade(connection)));
         Ok(())
     }
 

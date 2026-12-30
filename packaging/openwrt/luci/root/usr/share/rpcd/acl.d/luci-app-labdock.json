@@ -2,6 +2,6 @@
   "luci-app-labdock": {
     "description": "View and manage the local LabDock service",
     "read": { "ubus": { "labdock": [ "status" ] } },
-    "write": { "ubus": { "labdock": [ "alias", "publish", "drain", "stop", "start", "clients", "client", "console" ] } }
+    "write": { "ubus": { "labdock": [ "alias", "publish", "drain", "stop", "start", "clients", "client", "console", "serial_transport" ] } }
   }
 }

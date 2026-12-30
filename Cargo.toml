@@ -64,3 +64,27 @@ serialport = { version = "4.10.1", default-features = false, features = ["usbpor
 [patch.crates-io]
 probe-rs = { path = ".local/probes/probe-rs" }
 probe-rs-espressif = { path = ".local/probes/probe-rs-espressif" }
+[features]
+quic = ["dep:quinn", "dep:rustls", "dep:rcgen", "dep:socket2"]
+
+[dependencies.quinn]
+version = "0.11"
+optional = true
+default-features = false
+features = ["runtime-tokio", "rustls-ring"]
+
+[dependencies.rustls]
+version = "0.23"
+optional = true
+default-features = false
+features = ["ring", "std"]
+
+[dependencies.rcgen]
+version = "0.14"
+optional = true
+default-features = false
+features = ["ring", "crypto"]
+
+[dependencies.socket2]
+version = "0.6"
+optional = true

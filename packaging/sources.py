@@ -33,7 +33,7 @@ def project_files(worktree):
     flags = ["--cached"]
     if worktree:
         flags.extend(["--others", "--exclude-standard"])
-    names = capture("git", "ls-files", "-z", *flags).split("\0")
+    names = capture("git", "ls-files", "-z", *flags, "--", ".", ":(exclude)engineering/plans/**").split("\0")
     paths = {Path(name) for name in names if name}
     if worktree:
         # --cached also lists the old path of an unstaged rename.
@@ -77,6 +77,7 @@ def crates():
             capture(
                 "cargo",
                 "metadata",
+                "--all-features",
                 "--offline",
                 "--locked",
                 "--format-version",
@@ -89,6 +90,7 @@ def crates():
         graph = capture(
             "cargo",
             "tree",
+            "--all-features",
             "--offline",
             "--locked",
             "--target",

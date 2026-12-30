@@ -55,7 +55,10 @@ pub(crate) struct Host {
     select: Vec<String>,
     #[arg(long,conflicts_with_all=["fixture_only","labels"],help="Load a manual inventory snapshot")]
     config: Option<PathBuf>,
-    #[arg(long, conflicts_with = "fixture_only")]
+    /// Enable paired serial QUIC on the TCP port (headless only).
+    #[arg(long,requires_all=["state_dir","no_tui"],conflicts_with="local_admin")]
+    serial_quic: bool,
+    #[arg(long)]
     /// Require client authentication also on loopback (always on for Tailscale).
     require_pairing: bool,
     #[arg(
@@ -234,7 +237,7 @@ impl Host {
                 ids,
                 r2_lines: self.r2_line_settings,
             }),
-            self.require_pairing,
+            self.require_pairing || self.serial_quic,
             self.grants,
             service::Storage {
                 server_name: self.server_name.unwrap_or_else(crate::management::hostname),
@@ -243,6 +246,7 @@ impl Host {
                 edits,
                 scratch: self.staging_dir,
                 admin: self.local_admin,
+                serial_quic: self.serial_quic,
                 limit: self.staging_mib.unwrap_or(128) as usize * (1 << 20),
                 wait_network: self.wait_network,
                 tui,

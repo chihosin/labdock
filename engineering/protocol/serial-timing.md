@@ -52,6 +52,16 @@ The service records a null connection for a missing or invalid ID.
 The comparison tool rejects unmatched IDs and older controller digests.
 Inspect those reports individually.
 
+`side` identifies the local adapter or server. `transport` identifies the
+remote TCP or QUIC connection. The bridge records `requested`, `fallback`,
+and `setup`. Setup separates TCP inventory, channel selection including
+authentication, and the serial request through connected state. Durations
+are in microseconds and exclude waiting for an RFC 2217 client.
+For QUIC the last sample includes RTT in microseconds, sent packets,
+and lost packets. TCP samples stay empty. Null or missing fields mean
+unavailable. Reports written before the extension describe TCP sessions.
+See the [v1 extension](serial-quic-v1.md).
+
 Each process numbers captures with `generation`. These numbers are local.
 File slots identify neither time nor generation. A new open starts
 new offsets, even after a gap. A successful transfer in the next generation

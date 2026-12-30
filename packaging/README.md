@@ -102,6 +102,9 @@ intended stable version. Never reuse a release tag.
 ### macOS builds and local checks
 
 PRs, Main, Nightly and version tags use the same Ubuntu build matrix.
+All four release executables include the `quic` feature. A new host
+keeps its UDP listener off until the operator enables it. Linux builds
+use the native musl compiler wrapper from `musl-tools` for ring.
 The two Darwin jobs use Rust LLD, the pinned Zig wheel and
 [the project’s Darwin imports](darwin/). The text stubs list the system
 libraries and symbols LabDock imports. The C declarations cover the locked
@@ -183,7 +186,7 @@ outside those blocks. LabDock does not grant access to these targets.
 
 To build the CLI from the extracted project, set `LABDOCK_RELEASE_VERSION`
 to the release version without the leading v. Run `python3 packaging/probes.py --offline`, then
-`cargo build --locked --release --bin labdock`. Cargo resolves dependencies
+`cargo build --locked --release --features quic --bin labdock`. Cargo resolves dependencies
 through its normal registry and cache. The supplied archives are the
 corresponding sources. They do not replace Cargo's index. A clean machine
 needs network access to populate Cargo or a previously prepared cache.

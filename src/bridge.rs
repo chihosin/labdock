@@ -1,7 +1,7 @@
 mod rfc2217;
+mod transport;
 use crate::{
     Result,
-    network::{connect, request},
     serial::trace::{
         self,
         Direction::{Rx, Tx},
@@ -18,6 +18,7 @@ use tokio::{
     time::{interval, timeout},
 };
 use tokio_serial::{SerialPort, SerialStream};
+use transport::{Discovery, Policy};
 use uuid::Uuid;
 
 #[derive(Clone, ValueEnum)]
@@ -28,6 +29,9 @@ pub enum Mode {
 
 #[derive(Args)]
 pub struct Bridge {
+    /// Remote serial channel. Pairing and inventory always use TCP.
+    #[arg(long, value_enum)]
+    transport: Option<Policy>,
     mode: Mode,
     interface: Option<String>,
     #[arg(long, default_value_t = 0)]
@@ -64,6 +68,13 @@ impl Bridge {
             .or_else(|| profile.interface.clone())
             .ok_or("missing interface")?;
         let serial = matches!(self.mode, Mode::Serial);
+        if !serial && self.transport.is_some() {
+            return Err("--transport requires bridge serial".into());
+        }
+        let policy = self.transport.unwrap_or_default();
+        if policy == Policy::Quic && !cfg!(feature = "quic") {
+            return Err("QUIC unavailable in this build".into());
+        }
         if self.rfc2217 && !serial {
             return Err("RFC 2217 requires serial".into());
         }
@@ -93,7 +104,8 @@ impl Bridge {
             )
             .await;
         }
-        let inventory = request(address, json!({"op":"list","v":1})).await?;
+        let discovery = Discovery::list(address, if serial { policy } else { Policy::Tcp }).await?;
+        let inventory = &discovery.inventory;
         let mut msg = if serial {
             if !inventory["features"]
                 .as_array()
@@ -102,7 +114,7 @@ impl Bridge {
                 return Err("unsupported: serial_close_on_gap".into());
             }
             let mut msg = json!({"op":"serial","v":1,"interface":interface,"controller":controller,"close_on_gap":true,"settings":self.line.settings(profile)?});
-            if inventory["fixture_only"] == false && !crate::console::pin(&mut msg, &inventory)? {
+            if inventory["fixture_only"] == false && !crate::console::pin(&mut msg, inventory)? {
                 return Err("busy or offline".into());
             }
             msg
@@ -148,10 +160,22 @@ impl Bridge {
         } else {
             None
         };
-        let mut remote = connect(address).await?;
         if serial {
             trace::identify(&mut msg);
         }
+        let side = if self.rfc2217 {
+            "rfc2217"
+        } else if self.pty {
+            "pty"
+        } else {
+            "tcp"
+        };
+        let start = std::time::Instant::now();
+        let inventory_us = discovery.elapsed_us;
+        let mut selected = discovery.select().await?;
+        let (mut remote, mut capture, fallback) = selected.channel(&mut msg, side);
+        let handshake_us = start.elapsed().as_micros() as u64;
+        let start = std::time::Instant::now();
         wire::send(&mut remote, &msg).await?;
         let ready = wire::receive(&mut remote, 30).await?;
         if ready["event"] != "ready" {
@@ -163,12 +187,18 @@ impl Bridge {
                 return Err("offline".into());
             }
         }
-        if let Some(client) = telnet {
-            return trace::Capture::new(&remote, &msg, "rfc2217")
-                .run(rfc2217::serve(client, remote))
-                .await;
-        }
-        if let Some(listener) = listener {
+        capture.setup(
+            policy.name(),
+            fallback,
+            trace::Setup {
+                inventory_us,
+                handshake_us,
+                ready_us: start.elapsed().as_micros() as u64,
+            },
+        );
+        let result = if let Some(client) = telnet {
+            capture.run(rfc2217::serve(client, remote)).await
+        } else if let Some(listener) = listener {
             println!(
                 "{}",
                 json!({"port":listener.local_addr()?.port(),"host":"127.0.0.1","controller":controller})
@@ -178,29 +208,29 @@ impl Bridge {
                 local.set_nodelay(true)?;
                 Ok(local)
             };
-            trace::Capture::new(&remote, &msg, "tcp")
-                .run(pipe(accept, remote, serial))
-                .await
+            capture.run(pipe(accept, remote, serial)).await
         } else {
             let (master, slave) = SerialStream::pair()?;
             let path = slave.name().ok_or("PTY has no slave name")?;
             println!("{}", json!({"path":path,"controller":controller}));
-            trace::Capture::new(&remote, &msg, "pty")
+            capture
                 .run(pipe(std::future::ready(Ok(master)), remote, true))
                 .await
-        }
+        };
+        selected.close().await;
+        result
     }
 }
 
 async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
     open: impl Future<Output = Result<L>>,
-    mut remote: TcpStream,
+    remote: impl AsyncRead + AsyncWrite + Unpin,
     serial: bool,
 ) -> Result<()> {
     tokio::pin!(open);
     let mut local: Option<L> = None;
     let mut buffered = Vec::new();
-    let (mut rx, mut tx) = remote.split();
+    let (mut rx, mut tx) = tokio::io::split(remote);
     let mut tick = interval(Duration::from_secs(10));
     tick.tick().await;
     let mut pending = BTreeMap::new();

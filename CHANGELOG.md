@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add opt-in QUIC for paired serial bridges, a local LuCI switch, and
+  per-connection transport diagnostics. Official packages include QUIC.
+  New hosts keep it disabled until the operator enables it. Existing
+  profiles and task receipts keep their formats.
+
 ## v0.1.0
 
 Initial release for macOS, Linux and OpenWrt on arm64

@@ -1,0 +1,21 @@
+{
+  "endpoint": "127.0.0.1:48200",
+  "instance_id": "00000000-0000-0000-0000-000000000001",
+  "generation": "00000000-0000-0000-0000-000000000002",
+  "id": "00000000-0000-0000-0000-000000000003",
+  "challenge": "00000000-0000-0000-0000-000000000004",
+  "exporter": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "proof": "labdock/v1/serial-quic/127.0.0.1:48200/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/00000000-0000-0000-0000-000000000003/00000000-0000-0000-0000-000000000004/AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "max_opens": {
+    "legacy_auto": 1,
+    "legacy_quic": 0,
+    "silent_auto": 1,
+    "silent_quic": 0,
+    "delayed_peer_response": 0,
+    "partial_serial": 1,
+    "lost_ready": 1,
+    "lost_ack": 1,
+    "cancel_probe": 0,
+    "revoked": 0
+  }
+}

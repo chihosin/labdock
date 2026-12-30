@@ -35,6 +35,8 @@ async fn distinguish_input_network_and_device_waits() {
             ..Report::default()
         },
         socket: None,
+        #[cfg(feature = "quic")]
+        quic: None,
         output: None,
         start: Instant::now(),
     })));

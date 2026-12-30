@@ -75,7 +75,11 @@ jobs:
           python3 packaging/probes.py
       - name: Test on Linux
         if: endsWith(matrix.target, '-linux-musl')
-        run: cargo test --locked --target "$TARGET" -- --test-threads=1
+        run: |
+          cargo test --locked --target "$TARGET" -- --test-threads=1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends musl-tools
+          TARGET_CC=musl-gcc cargo test --locked --features quic --target "$TARGET" -- --test-threads=1
       - name: Build release executable
         run: |
           export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/labdock"
@@ -84,10 +88,11 @@ jobs:
               --require-hashes -r packaging/darwin/requirements.txt
             PATH="$RUNNER_TEMP/tools/ziglang:$PATH" packaging/darwin/build.sh "$TARGET"
           else
-            cargo build --release --locked --target "$TARGET"
+            TARGET_CC=musl-gcc cargo build --release --locked --features quic --target "$TARGET"
           fi
           cp "target/$TARGET/release/labdock" "$ASSET"
           grep -aFq -- "$LABDOCK_RELEASE_VERSION" "$ASSET"
+          grep -aFq -- 'serial.labdock.invalid' "$ASSET"
       - name: Exercise Linux CLI and installer
         if: endsWith(matrix.target, '-linux-musl')
         run: |
@@ -95,6 +100,9 @@ jobs:
           ./"$ASSET" pair --help
           ./"$ASSET" serve --help
           LABDOCK_BIN="$PWD/$ASSET" python3 -m unittest discover -s tests/interop -p test_installation.py
+          LABDOCK_BIN="$PWD/$ASSET" PYTHONPATH=tests/interop python3 -m unittest \
+            test_quic.SerialTransport.test_off_and_policy \
+            test_quic.SerialTransport.test_persist_busy_and_rollback
           HOME="$RUNNER_TEMP/labdock-home" sh install.sh --binary "$ASSET"
           "$RUNNER_TEMP/labdock-home/.local/bin/labdock" --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

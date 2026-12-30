@@ -105,8 +105,11 @@ fn command(data: &[u8]) -> Result<(Option<Value>, Vec<u8>)> {
     Ok((msg, reply))
 }
 
-pub(super) async fn serve(mut local: TcpStream, mut remote: TcpStream) -> Result<()> {
-    let (mut rx, mut tx) = remote.split();
+pub(super) async fn serve(
+    mut local: TcpStream,
+    remote: impl AsyncRead + AsyncWrite + Unpin,
+) -> Result<()> {
+    let (mut rx, mut tx) = tokio::io::split(remote);
     let mut queue = VecDeque::new();
     let mut parser = Parser::default();
     let mut block = [0; 8192];

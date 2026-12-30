@@ -397,7 +397,7 @@ pub async fn handle(
     }
     let list = request["op"] == "list";
     let debug = request["op"] == "debug_once" && grants.is_some();
-    if !list && !debug && request["op"] != "serial" {
+    if !list && !debug {
         return link.write(&error("unsupported")).await;
     }
     let Some(endpoints) = request_refresh(registry).await else {
@@ -413,31 +413,28 @@ pub async fn handle(
         );
         return wire::send(stream, &inv).await;
     }
-    if debug {
-        let Some(grants) = grants else { unreachable!() };
-        let reply = debug::run(&mut link, request, instance, registry, grants, endpoints).await;
-        return link.write(&reply).await;
-    }
-    serial::trace::Capture::new(stream, &request, "server")
-        .run(serial_session(
-            stream, request, instance, registry, grants, endpoints,
-        ))
-        .await
+    let Some(grants) = grants else { unreachable!() };
+    let reply = debug::run(&mut link, request, instance, registry, grants, endpoints).await;
+    link.write(&reply).await
 }
 
-pub(crate) async fn console(
-    stream: &mut tokio::io::DuplexStream,
+pub(crate) async fn open_serial(
+    stream: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
     request: Value,
     instance: Uuid,
     registry: &Registry,
     grants: Option<Arc<Grants>>,
     draining: &std::sync::atomic::AtomicBool,
+    authorized: impl Fn() -> bool,
 ) -> io::Result<()> {
     let Some(endpoints) = request_refresh(registry).await else {
         return wire::send(stream, &error("discovery_failed")).await;
     };
     if draining.load(std::sync::atomic::Ordering::Acquire) {
         return wire::send(stream, &error("busy")).await;
+    }
+    if !authorized() {
+        return wire::send(stream, &error("forbidden")).await;
     }
     serial_session(stream, request, instance, registry, grants, endpoints).await
 }

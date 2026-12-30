@@ -5,7 +5,9 @@
 Let a paired host offer QUIC for new `bridge serial` sessions. Keep TCP for
 pairing, inventory, management and all other operations. Default the host
 switch to off. A capable client uses `auto` unless the caller selects a
-transport. These are proposals. The current product uses TCP.
+transport. The optional Cargo feature implements this design. The default
+build still uses TCP. See the [v1 contract](../../../protocol/serial-quic-v1.md)
+and [local qualification](acceptance.md).
 
 [Bridge::run](../../../../src/bridge.rs) already makes two connections.
 It reads inventory on the first and opens the serial interface on the
@@ -36,7 +38,7 @@ and a short failure reason. The browser console continues to use local rpcd.
 | `tcp` | TCP | Ignore the offer, skip UDP | TCP |
 | `quic` | Fail before opening | Require QUIC | Fail before opening |
 
-Propose `labdock bridge serial ID --pty --transport auto`. The same option
+Use `labdock bridge serial ID --pty --transport auto`. The same option
 applies to a local TCP or RFC 2217 bridge. The local endpoint and stdout
 contract stay unchanged. Reject the flag on debug commands. An old or
 TCP-only client keeps using TCP. A build without QUIC rejects explicit
@@ -51,7 +53,7 @@ Never retry those errors on TCP. Treat unclassified errors as failures.
 A client requiring QUIC never falls back. The requirement covers the
 serial channel. Discovery still needs the trusted TCP path.
 
-## Proposed exchange
+## Exchange
 
 1. Use the existing TCP pairing and authentication flow. An upgraded bridge
    requests an optional `serial_quic_v1` offer in its ordinary v1 `list`.
@@ -169,7 +171,7 @@ Keep direct, peer relay and DERP measurements separate.
 The previous local experiment used LabDock at `62d31714` with the serial
 diagnostic changes, Quinn 0.11.12 and rustls 0.23.49 on ARM64 Linux musl.
 The 95 recorded input hashes matched the checkout before the per-open
-trace ID change. Q1 must record a new baseline with that change.
+trace ID change. See [Q1](q1.tsv) for the new baseline with that change.
 Each protocol completed 1,890 sequential interactive exchanges in five rounds.
 The simulator used two PTYs, a 7 ms one-way delay and synthetic replies.
 

@@ -147,6 +147,36 @@ async fn verify_host(stream: &mut TcpStream, host: &Host) -> io::Result<Option<V
     Ok(Some(reply))
 }
 
+#[cfg(feature = "quic")]
+pub(crate) async fn authenticate_quic(
+    stream: &mut crate::quic::Stream,
+    connection: &quinn::Connection,
+    offer: &crate::quic::Offer,
+    peer: SocketAddr,
+) -> io::Result<()> {
+    let hosts = load()?;
+    let host = hosts
+        .hosts
+        .values()
+        .find(|h| h.endpoint == peer)
+        .ok_or_else(wire::invalid)?;
+    wire::send(stream,&json!({"v":1,"op":"auth","id":host.id,"instance_id":offer.instance_id,"generation":offer.generation})).await?;
+    let challenge = checked(wire::receive(stream, 5).await?)?;
+    let nonce =
+        serde_json::from_value(challenge["challenge"].clone()).map_err(|_| wire::invalid())?;
+    let message = offer.message(connection, peer, host.id, nonce)?;
+    let signature = SigningKey::from_bytes(&host.secret).sign(message.as_bytes());
+    wire::send(
+        stream,
+        &json!({"v":1,"signature":signature.to_bytes().as_slice()}),
+    )
+    .await?;
+    if checked(wire::receive(stream, 5).await?)?["event"] != "authenticated" {
+        return Err(wire::invalid());
+    }
+    Ok(())
+}
+
 pub async fn authenticate(stream: &mut TcpStream) -> io::Result<bool> {
     let addr = stream.peer_addr()?;
     let hosts = load()?;
