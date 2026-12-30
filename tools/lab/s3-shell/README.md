@@ -21,17 +21,18 @@ Space to return to live output. Ctrl+] returns to Dashboard.
 
 ## Build only
 
-From the repository root with the Zephyr Python environment active,
-Zephyr SDK 1.0.1 installed and the sibling Zephyr and Espressif HAL
-checkouts available, choose an empty build directory.
+Install Zephyr SDK 1.0.1 and activate the Zephyr Python environment.
+Set `MESHBUS_WORKSPACE` to the absolute path of the west workspace containing
+`zephyr/` and `modules/hal/espressif/`. Run these commands from the LabDock
+repository root with an empty build directory.
 
 ```sh
-export ZEPHYR_BASE="$(cd ../zephyr && pwd)"
+export ZEPHYR_BASE="${MESHBUS_WORKSPACE:?Set MESHBUS_WORKSPACE to the west workspace root}/zephyr"
 out="$PWD/.runs/s3-shell-build"
 cmake -GNinja -S tools/lab/s3-shell -B "$out" \
   -DBOARD=esp32s3_devkitc/esp32s3/procpu \
   -DDTC_OVERLAY_FILE="$PWD/tools/lab/s3-shell/app.overlay" \
-  -DZEPHYR_MODULES="$(cd ../modules/hal/espressif && pwd)" \
+  -DZEPHYR_MODULES="$MESHBUS_WORKSPACE/modules/hal/espressif" \
   -DPython3_EXECUTABLE="$(command -v python)"
 cmake --build "$out" -j1
 esptool --chip esp32s3 image-info "$out/zephyr/zephyr.bin"
