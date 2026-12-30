@@ -190,6 +190,43 @@ class SerialTransport(unittest.TestCase):
         with self.host(paired=True, fixture=True):
             self.assertFalse(self.status()["enabled"])
 
+    def test_pty_hangup_releases_before_fresh_echo(self):
+        with self.host(paired=True, fixture=True):
+            self.approve()
+            transports = ["tcp"]
+            if self.status()["available"]:
+                self.enable()
+                transports.append("quic")
+            opens = 0
+            instance = self.inventory()["instance_id"]
+            for transport in transports:
+                for generation in range(2):
+                    with self.bridge("--transport", transport, "--pty") as (proc, info):
+                        fd = os.open(info["path"], os.O_RDWR | os.O_NOCTTY)
+                        try:
+                            tty.setraw(fd)
+                            self.assertEqual(self.status()[transport], 1)
+                            data = bytes([opens, generation, 0x7D, 0x7E])
+                            self.assertEqual(os.write(fd, data), len(data))
+                            reply = bytearray()
+                            while len(reply) < len(data):
+                                self.assertTrue(select.select([fd], [], [], 2)[0])
+                                chunk = os.read(fd, 256)
+                                self.assertTrue(chunk)
+                                reply.extend(chunk)
+                            self.assertEqual(reply, data)
+                        finally:
+                            os.close(fd)
+                        self.assertEqual(proc.wait(2), 0, proc.stderr.read())
+                    self.idle()
+                    opens += 1
+                    inventory = self.inventory()
+                    self.assertEqual(inventory["instance_id"], instance)
+                    self.assertEqual(inventory["open_attempts"], opens)
+                    self.assertFalse(
+                        any(i["operation"] for i in inventory["interfaces"])
+                    )
+
     def test_startup_recovery_and_drain(self):
         setting = self.state / "serial-quic.json"
         setting.mkdir()

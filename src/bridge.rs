@@ -1,3 +1,4 @@
+mod pty;
 mod rfc2217;
 mod transport;
 use crate::{
@@ -11,13 +12,13 @@ use crate::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::{Args, ValueEnum};
 use serde_json::json;
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, io, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
+    signal::unix::{SignalKind, signal},
     time::{interval, timeout},
 };
-use tokio_serial::{SerialPort, SerialStream};
 use transport::{Discovery, Policy};
 use uuid::Uuid;
 
@@ -173,7 +174,8 @@ impl Bridge {
         let start = std::time::Instant::now();
         let inventory_us = discovery.elapsed_us;
         let mut selected = discovery.select().await?;
-        let (mut remote, mut capture, fallback) = selected.channel(&mut msg, side);
+        let (mut capture, fallback) = selected.capture(&mut msg, side);
+        let mut remote = selected.stream();
         let handshake_us = start.elapsed().as_micros() as u64;
         let start = std::time::Instant::now();
         wire::send(&mut remote, &msg).await?;
@@ -196,38 +198,83 @@ impl Bridge {
                 ready_us: start.elapsed().as_micros() as u64,
             },
         );
-        let result = if let Some(client) = telnet {
-            capture.run(rfc2217::serve(client, remote)).await
-        } else if let Some(listener) = listener {
-            println!(
-                "{}",
-                json!({"port":listener.local_addr()?.port(),"host":"127.0.0.1","controller":controller})
-            );
-            let accept = async move {
-                let (local, _) = timeout(Duration::from_secs(25), listener.accept()).await??;
-                local.set_nodelay(true)?;
-                Ok(local)
-            };
-            capture.run(pipe(accept, remote, serial)).await
-        } else {
-            let (master, slave) = SerialStream::pair()?;
-            let path = slave.name().ok_or("PTY has no slave name")?;
-            println!("{}", json!({"path":path,"controller":controller}));
-            capture
-                .run(pipe(std::future::ready(Ok(master)), remote, true))
-                .await
-        };
-        selected.close().await;
-        result
+        capture
+            .run(async {
+                let result =
+                    serve_local(telnet, listener, selected.stream(), serial, &controller).await;
+                let close = selected.close(result.is_ok()).await;
+                result.and(close)
+            })
+            .await
     }
+}
+
+async fn serve_local(
+    telnet: Option<TcpStream>,
+    listener: Option<TcpListener>,
+    remote: &mut dyn transport::Channel,
+    serial: bool,
+    controller: &str,
+) -> Result<()> {
+    if let Some(client) = telnet {
+        return rfc2217::serve(client, remote).await;
+    }
+    let stop = stop_signal()?;
+    if let Some(listener) = listener {
+        println!(
+            "{}",
+            json!({"port":listener.local_addr()?.port(),"host":"127.0.0.1","controller":controller})
+        );
+        let accept = async move {
+            let (local, _) = timeout(Duration::from_secs(25), listener.accept()).await??;
+            local.set_nodelay(true)?;
+            Ok(local)
+        };
+        pipe(accept, remote, serial, stop).await
+    } else {
+        let (master, path) = pty::Pty::open()?;
+        println!("{}", json!({"path":path,"controller":controller}));
+        pipe(std::future::ready(Ok(master)), remote, true, stop).await
+    }
+}
+
+fn stop_signal() -> io::Result<impl Future<Output = ()>> {
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = term.recv() => (),
+            _ = interrupt.recv() => (),
+        }
+    })
+}
+
+async fn deliver(
+    local: &mut (impl AsyncWrite + Unpin),
+    data: &[u8],
+    stop: impl Future<Output = ()>,
+) -> Result<()> {
+    // Keep the same write_all future (and its offset) through every short
+    // write. Only a terminal interruption can abandon the remaining suffix.
+    let reason = tokio::select! {
+        result = trace::local(local, data, 15) => match result {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        },
+        _ = stop => io::Error::new(io::ErrorKind::Interrupted, "bridge stopped"),
+    };
+    trace::mark(Rx, trace::Stage::LocalDeliveryIncomplete, data.len(), None);
+    Err(format!("local_delivery_incomplete: {reason}").into())
 }
 
 async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
     open: impl Future<Output = Result<L>>,
     remote: impl AsyncRead + AsyncWrite + Unpin,
     serial: bool,
+    stop: impl Future<Output = ()>,
 ) -> Result<()> {
     tokio::pin!(open);
+    tokio::pin!(stop);
     let mut local: Option<L> = None;
     let mut buffered = Vec::new();
     let (mut rx, mut tx) = tokio::io::split(remote);
@@ -236,8 +283,6 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
     let mut pending = BTreeMap::new();
     let mut seq = 0u64;
     let mut block = [0u8; 8192];
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let result:Result<()>=async {
         loop{
             let incoming=trace::receive(&mut rx,45);
@@ -245,14 +290,17 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
             let msg=loop{
                 tokio::select!{
                     result=&mut incoming=>break result?,
-                    _=term.recv()=>return Ok(()),
-                    _=interrupt.recv()=>return Ok(()),
+                    _=&mut stop=>{
+                        if buffered.is_empty(){return Ok(())}
+                        trace::mark(Rx,trace::Stage::LocalDeliveryIncomplete,buffered.len(),None);
+                        return Err("local_delivery_incomplete".into())
+                    },
                     _=tick.tick()=>{
                         trace::send(&mut tx,&json!({"v":1,"op":"ping"})).await?;
                     },
                     opened=&mut open, if local.is_none()=>{
                         let mut socket=opened?;
-                        if !buffered.is_empty(){trace::local(&mut socket,&buffered,15).await?;}
+                        if !buffered.is_empty(){deliver(&mut socket,&buffered,&mut stop).await?;}
                         buffered.clear();
                         local=Some(socket);
                     }
@@ -283,7 +331,7 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
                     let data=STANDARD.decode(field)?;
                     trace::mark(Rx,trace::Stage::DataReady,data.len(),None);
                     if let Some(socket)=local.as_mut(){
-                        trace::local(socket,&data,15).await?;
+                        deliver(socket,&data,&mut stop).await?;
                     } else if buffered.len()+data.len()<=65536 {
                         buffered.extend_from_slice(&data);
                         trace::queue(0,buffered.len(),0);
@@ -310,4 +358,57 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
 
 pub fn controller(value: Option<String>) -> String {
     value.unwrap_or_else(|| Uuid::new_v4().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{io::duplex, sync::oneshot};
+
+    #[tokio::test]
+    async fn stop_while_flushing_preconnect_data() {
+        let (remote, mut peer) = duplex(1);
+        let (local, mut reader) = duplex(3);
+        let (connected, ready) = oneshot::channel();
+        let (stop, stopped) = oneshot::channel();
+        let open = async {
+            ready.await?;
+            Ok(local)
+        };
+        let bridge = pipe(open, remote, true, async { stopped.await.unwrap() });
+        let exchange = async {
+            let payload = b"abcdefghijkl";
+            wire::send(
+                &mut peer,
+                &json!({"v":1,"event":"data","data":STANDARD.encode(payload)}),
+            )
+            .await
+            .unwrap();
+            // With a one-byte network buffer the second frame cannot pass
+            // until the bridge has buffered the first one.
+            wire::send(&mut peer, &json!({"v":1,"event":"pong"}))
+                .await
+                .unwrap();
+            connected.send(()).unwrap();
+            let mut prefix = [0; 3];
+            reader.read_exact(&mut prefix).await.unwrap();
+            assert_eq!(&prefix, b"abc");
+            stop.send(()).unwrap();
+            let mut rest = Vec::new();
+            reader.read_to_end(&mut rest).await.unwrap();
+            assert!(payload[3..].starts_with(&rest));
+            assert!(rest.len() <= 3);
+        };
+        let (result, ()) = timeout(Duration::from_secs(2), async {
+            tokio::join!(bridge, exchange)
+        })
+        .await
+        .unwrap();
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("local_delivery_incomplete")
+        );
+    }
 }

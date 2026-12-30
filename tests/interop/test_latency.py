@@ -9,6 +9,7 @@ import sys
 import tempfile
 import tty
 import unittest
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fixture_peer import close, decode, encode, receive, send
@@ -190,22 +191,84 @@ class SerialTiming(unittest.IsolatedAsyncioTestCase):
             trace=trace,
         )
 
-    async def test_slow_pty_reader(self):
+    @asynccontextmanager
+    async def filled_pty(self, *, ack=True, trace=True):
         data = bytes(range(256)) * 192
 
         async def exchange(r, w):
             msg = await receive(r)
-            await send(w, event="ack", id=msg["id"])
+            if ack:
+                await send(w, event="ack", id=msg["id"])
             await send(w, event="data", data=encode(data))
+            await r.read()
+
+        proc, info = await self.bridge(exchange, "--pty", trace=trace)
+        fd = os.open(info["path"], os.O_RDWR | os.O_NOCTTY)
+        with os.fdopen(fd, "r+b", buffering=0) as port:
+            tty.setraw(port)
+            port.write(b"x")
+            # One frame exceeds the PTY queue. Wait for its first bytes without
+            # draining them, then confirm the partial write in the trace.
+            ready, _, _ = await asyncio.to_thread(select.select, [port], [], [], 3)
+            self.assertTrue(ready)
+            self.assertIsNone(proc.returncode)
+            yield proc, port, data
+
+    async def stalled_pty(self, *, leave=False, ack=True, trace=True):
+        async with self.filled_pty(ack=ack, trace=trace) as (proc, port, data):
+            start = asyncio.get_running_loop().time()
+            if leave:
+                port.close()
+            else:
+                proc.terminate()
+            _, err = await asyncio.wait_for(proc.communicate(), 18)
+            elapsed = asyncio.get_running_loop().time() - start
+        self.assertNotEqual(proc.returncode, 0)
+        if trace:
+            (report,) = self.reports()
+            rx = report["rx"]
+            self.assertEqual(rx["bytes"], len(data))
+            self.assertGreater(rx["partial_writes"], 0)
+            self.assertTrue(0 < rx["accepted_bytes"] < len(data))
+            self.assertNotIn("local_written", [e["stage"] for e in report["recent"]])
+            self.assertEqual(report["acks"], int(ack))
+        self.assertLess(elapsed, 2, err)
+        outcome = "local_delivery_incomplete" if ack else "delivery_unknown"
+        self.assertIn(outcome.encode(), err)
+        if trace:
+            self.assertEqual(report["outcome"], outcome)
+
+    async def test_pty_passive_reader_and_interrupt(self):
+        async def exchange(r, w):
+            await send(w, event="data", data=encode(b"startup"))
             await r.read()
 
         proc, info = await self.bridge(exchange, "--pty")
         fd = os.open(info["path"], os.O_RDWR | os.O_NOCTTY)
         with os.fdopen(fd, "r+b", buffering=0) as port:
-            tty.setraw(port)
-            port.write(b"x")
             ready, _, _ = await asyncio.to_thread(select.select, [port], [], [], 3)
             self.assertTrue(ready)
+            self.assertEqual(port.read(7), b"startup")
+        proc.send_signal(signal.SIGINT)
+        self.assertEqual(await asyncio.wait_for(proc.wait(), 2), 0)
+        (report,) = self.reports()
+        self.assertEqual(report["outcome"], "closed")
+        self.assertEqual(report["rx"]["accepted_bytes"], 7)
+
+    async def test_pty_consumer_leaves_during_write(self):
+        await self.stalled_pty(leave=True)
+
+    async def test_pty_terminated_during_write(self):
+        await self.stalled_pty()
+
+    async def test_pty_pending_ack_during_stop(self):
+        await self.stalled_pty(ack=False)
+
+    async def test_pty_stop_without_trace(self):
+        await self.stalled_pty(trace=False)
+
+    async def test_slow_pty_reader(self):
+        async with self.filled_pty() as (proc, port, data):
             await asyncio.sleep(0.27)
             received = bytearray()
             while len(received) < len(data):

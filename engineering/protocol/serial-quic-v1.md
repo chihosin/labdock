@@ -62,3 +62,20 @@ control, configure, purge, ping and close frames. Reject any second stream.
 A missing ready or partial request means the port may have opened. Never
 reopen. Report unacknowledged writes as `delivery_unknown` on disconnect.
 Cancel pending probes without opening a port and release leases on teardown.
+
+## Closing
+
+On a clean exit the client sends the existing v1 `close` frame and ends
+the send stream with FIN. After an error it ends the stream without
+appending another frame to a potentially incomplete message. The client
+allows up to one second for the peer to acknowledge the stream through FIN
+before closing the connection. This keeps QUIC loss recovery available
+without replaying a serial operation. The final endpoint drain still has
+a 100 ms bound.
+
+An otherwise successful exit without that transport acknowledgement
+returns `close_unconfirmed`. Earlier delivery errors take precedence.
+The acknowledgement proves transport receipt only. The host retains the
+serial lease through terminal restoration and close. Check fresh inventory
+before reacquiring. Loss of the entire path or abrupt client death can
+still leave a session until the existing 45-second idle limit.

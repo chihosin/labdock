@@ -76,6 +76,31 @@ pub(crate) struct Session {
     pub stream: Stream,
 }
 
+impl Session {
+    pub(crate) async fn close(mut self, clean: bool) -> bool {
+        // CONNECTION_CLOSE alone is unreliable. Keep the stream alive for
+        // loss recovery until the peer acknowledges all bytes and the FIN.
+        // Never append a frame after an interrupted send.
+        let finish = async {
+            if clean {
+                wire::send(&mut self.stream, &serde_json::json!({"v":1,"op":"close"}))
+                    .await
+                    .ok()?;
+            }
+            let tx = self.stream.writer_mut();
+            tx.finish().ok()?;
+            match tx.stopped().await {
+                Ok(None) => Some(()),
+                _ => None,
+            }
+        };
+        let confirmed = matches!(timeout(Duration::from_secs(1), finish).await, Ok(Some(())));
+        self.connection.close(0u8.into(), b"done");
+        let _ = timeout(Duration::from_millis(100), self.endpoint.wait_idle()).await;
+        confirmed
+    }
+}
+
 pub(crate) async fn connect(
     peer: SocketAddr,
     local: std::net::IpAddr,
@@ -154,6 +179,137 @@ mod tests {
         let mut value = json!(offer);
         value["address"] = json!("127.0.0.1:1");
         assert!(serde_json::from_value::<Offer>(value).is_err());
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Fault {
+        LoseFirst,
+        Delay,
+        Blackhole,
+    }
+
+    #[tokio::test]
+    async fn close_survives_lost_datagram() {
+        close_with(Fault::LoseFirst).await;
+    }
+
+    #[tokio::test]
+    async fn close_survives_delayed_datagram() {
+        close_with(Fault::Delay).await;
+    }
+
+    #[tokio::test]
+    async fn close_blackhole_reports_unconfirmed_and_retains_ownership() {
+        close_with(Fault::Blackhole).await;
+    }
+
+    async fn close_with(fault: Fault) {
+        use crate::{registry::Registry, serial};
+        let local = "127.0.0.1:0".parse().unwrap();
+        let server = Listener::new(local, None, Uuid::new_v4()).unwrap();
+        let endpoint = Endpoint::client(local).unwrap();
+        let relay = tokio::net::UdpSocket::bind(local).await.unwrap();
+        let src = endpoint.local_addr().unwrap();
+        let dst = server.endpoint.local_addr().unwrap();
+        let closing = AtomicBool::new(false);
+        let impaired = AtomicBool::new(false);
+        let forward = async {
+            let mut buf = [0; 65536];
+            loop {
+                let (n, from) = relay.recv_from(&mut buf).await.unwrap();
+                if from == src && closing.load(Ordering::Relaxed) {
+                    let first = !impaired.swap(true, Ordering::Relaxed);
+                    match fault {
+                        Fault::LoseFirst if first => continue,
+                        Fault::Blackhole => continue,
+                        Fault::Delay if first => {
+                            tokio::time::sleep(Duration::from_millis(80)).await
+                        }
+                        _ => (),
+                    }
+                }
+                let to = if from == src { dst } else { src };
+                relay.send_to(&buf[..n], to).await.unwrap();
+            }
+        };
+        let exchange = async {
+            let attempt = endpoint
+                .connect_with(
+                    config(&server.offer).unwrap(),
+                    relay.local_addr().unwrap(),
+                    NAME,
+                )
+                .unwrap();
+            let (client, host) = tokio::join!(attempt, async {
+                server.endpoint.accept().await.unwrap().await
+            });
+            let connection = client.unwrap();
+            let host = host.unwrap();
+            let (tx, rx) = connection.open_bi().await.unwrap();
+            let mut stream = tokio::io::join(rx, tx);
+            wire::send(&mut stream, &json!({"v":1,"op":"serial"}))
+                .await
+                .unwrap();
+            let (tx, rx) = host.accept_bi().await.unwrap();
+            let mut peer = tokio::io::join(rx, tx);
+            let request = wire::receive(&mut peer, 2).await.unwrap();
+            let registry = Registry::new(Some(&["serial-00".into()]));
+            let lease = registry.acquire("serial-00", "first", "serial").unwrap();
+            let (_gap, watch) = tokio::sync::watch::channel(());
+            let serve = async {
+                serial::echo(&mut peer, &request, lease, watch)
+                    .await
+                    .unwrap();
+                peer.writer_mut().finish().unwrap();
+            };
+            tokio::pin!(serve);
+            let stop = async {
+                assert_eq!(
+                    wire::receive(&mut stream, 2).await.unwrap()["event"],
+                    "ready"
+                );
+                assert_eq!(
+                    wire::receive(&mut stream, 2).await.unwrap()["state"],
+                    "connected"
+                );
+                wire::send(
+                    &mut stream,
+                    &json!({"v":1,"op":"write","data":"YQ==","id":1}),
+                )
+                .await
+                .unwrap();
+                assert_eq!(wire::receive(&mut stream, 2).await.unwrap()["event"], "ack");
+                assert_eq!(wire::receive(&mut stream, 2).await.unwrap()["data"], "YQ==");
+                // Let delayed ACKs drain before dropping the first client datagram at close.
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                closing.store(true, Ordering::Relaxed);
+                let session = Session {
+                    endpoint,
+                    connection,
+                    stream,
+                };
+                let success = timeout(Duration::from_secs(2), session.close(true))
+                    .await
+                    .unwrap();
+                assert_eq!(success, fault != Fault::Blackhole);
+                assert!(impaired.load(Ordering::Relaxed));
+            };
+            if fault == Fault::Blackhole {
+                tokio::select! {
+                    () = &mut serve => panic!("unreachable peer released before idle timeout"),
+                    () = stop => assert_eq!(registry.list()[0]["session_state"], "connected"),
+                }
+            } else {
+                timeout(Duration::from_secs(2), async { tokio::join!(stop, serve) })
+                    .await
+                    .expect("lost or delayed close left the lease active");
+                assert!(registry.acquire("serial-00", "next", "serial").is_ok());
+            }
+        };
+        tokio::select! {
+            result = timeout(Duration::from_secs(6), exchange) => result.unwrap(),
+            () = forward => unreachable!(),
+        }
     }
 
     #[tokio::test]

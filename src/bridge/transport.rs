@@ -110,35 +110,47 @@ impl Discovery {
 }
 
 impl Selected {
-    pub fn channel(
-        &mut self,
+    pub fn capture(
+        &self,
         msg: &mut Value,
         side: &'static str,
-    ) -> (&mut dyn Channel, trace::Capture, Option<&'static str>) {
+    ) -> (trace::Capture, Option<&'static str>) {
         match self {
-            Self::Tcp(tcp, reason) => {
-                let capture = trace::Capture::new(tcp, msg, side);
-                (tcp, capture, *reason)
-            }
+            Self::Tcp(tcp, reason) => (trace::Capture::new(tcp, msg, side), *reason),
             #[cfg(feature = "quic")]
             Self::Quic(session, fixture) => {
                 if *fixture {
                     msg["expected_identity"] = msg["interface"].clone();
                 }
-                (
-                    &mut session.stream,
-                    trace::Capture::quic(&session.connection, msg, side),
-                    None,
-                )
+                (trace::Capture::quic(&session.connection, msg, side), None)
             }
         }
     }
 
-    pub async fn close(self) {
+    pub fn stream(&mut self) -> &mut dyn Channel {
+        match self {
+            Self::Tcp(tcp, _) => tcp,
+            #[cfg(feature = "quic")]
+            Self::Quic(session, _) => &mut session.stream,
+        }
+    }
+
+    pub async fn close(self, clean: bool) -> Result<()> {
         #[cfg(feature = "quic")]
         if let Self::Quic(session, _) = self {
-            session.connection.close(0u8.into(), b"done");
-            let _ = timeout(Duration::from_millis(100), session.endpoint.wait_idle()).await;
+            let confirmed = session.close(clean).await;
+            let stage = if confirmed {
+                trace::Stage::CloseAcknowledged
+            } else {
+                trace::Stage::CloseUnconfirmed
+            };
+            trace::mark(Tx, stage, 0, None);
+            if !confirmed {
+                return Err("close_unconfirmed: check serial ownership before reopening".into());
+            }
         }
+        #[cfg(not(feature = "quic"))]
+        let _ = clean;
+        Ok(())
     }
 }

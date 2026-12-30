@@ -58,16 +58,24 @@ pub(crate) enum Stage {
     SerialWrite,
     SerialPartial,
     SerialWritten,
+    TtyClosing,
+    TtyCloseFailed,
+    LeaseReleased,
     WriteError,
     LocalWrite,
     LocalWritten,
     LocalPartial,
+    LocalDeliveryIncomplete,
     Ack,
     AckFrame,
     DataFrame,
     WriteFrame,
     Frame,
     Closed,
+    #[cfg(feature = "quic")]
+    CloseAcknowledged,
+    #[cfg(feature = "quic")]
+    CloseUnconfirmed,
     Ping,
     Pong,
     Purge,
@@ -441,7 +449,11 @@ impl Session {
                 r.outcome = "gap";
             }
             DeliveryUnknown => r.outcome = "delivery_unknown",
+            LocalDeliveryIncomplete => r.outcome = "local_delivery_incomplete",
+            TtyCloseFailed => r.outcome = "tty_close_failed",
             Closed => r.outcome = "closed",
+            #[cfg(feature = "quic")]
+            CloseUnconfirmed if r.outcome == "closed" => r.outcome = "close_unconfirmed",
             _ => {}
         }
         let point = Point {

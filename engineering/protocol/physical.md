@@ -211,6 +211,23 @@ independently. A lost ACK leaves the outcome unknown. Never replay on reconnect.
   (input), 2 (output) or 3 (both). Its ACK covers the host TTY queue only.
   Bytes already delivered to the network may still arrive.
 
+### Ending a byte bridge
+
+The PTY is ready to receive data before a tool opens the printed path.
+The first input from the tool establishes attachment. Closing the last
+external slave then ends this bridge. A passive reader that never writes
+cannot establish attachment this way. Send SIGTERM or SIGINT to the
+bridge to stop it explicitly, including before the first input.
+
+If a PTY or raw TCP output stalls, the bridge keeps its position in the
+current write for up to 15 seconds. A stop during that write, a failed
+local delivery or a stop with buffered output exits nonzero with
+`local_delivery_incomplete`. Accepted bytes describe the local kernel
+queue. Only the tool can confirm that it read the reply. An outstanding
+serial write without an ACK takes precedence as `delivery_unknown`.
+Never replay it automatically. Verify ownership is idle before opening
+a new bridge, including after a [QUIC close](serial-quic-v1.md#closing).
+
 ### Optional R2 line profiles
 
 In manual mode fixed publication defaults to 115200 8N1. The operator may pass

@@ -82,11 +82,14 @@ within each report. Never subtract timestamps across hosts.
 | `data_frame`, `network_write`, `network_written` | The sender built the data event, encoded it, then submitted the encoded frame to the local kernel. |
 | `network_read`, `data_frame`, `data_ready` | The receiver read network bytes, parsed a complete frame, then decoded its payload. Reads include the length prefix and can split a frame. |
 | `local_write`, `local_written` | Output started and completed on the PTY or local socket. The consumer can read later. TCP can buffer data before accept. RFC 2217 can expand escaped bytes. |
+| `local_delivery_incomplete` | Output stopped with a local suffix outstanding. Compare cumulative RX `bytes` and `accepted_bytes` for PTY or raw TCP. |
+| `close_acknowledged`, `close_unconfirmed` | Client-side QUIC stream receipt through FIN, or failure to confirm it. Verify ownership separately. |
+| `tty_closing`, `tty_close_failed`, `lease_released` | Physical host scheduled its close worker, observed an error if present, and observed worker completion after the serial lease dropped. A concurrent probe can still own the device. |
 | `local_read`, `write_built`, `write_frame`, `write_ready` | Local input, logical write payload, write frame, and decoded server request |
 | `serial_write`, `serial_partial`, `serial_written` | Serial write start, short write, and complete submission to the driver. `accepted` counts actual local output bytes, including partial progress. |
 | `ack_frame`, `ack` | A protocol ACK and its match to a pending request. Numeric `id` ties a write to its ACK. String IDs are omitted. An ACK gives no proof of application processing. |
 | `wait_us` | Time since the previous payload or network read in that direction, elapsed write time, or ACK wait. The first observation has zero interval. PTY and TCP track ACK time from enqueue. RFC 2217 starts after network submission. |
-| `outcome` | Local close, disconnect, gap, or `delivery_unknown`. Check `reception_gaps` even when the final outcome is uncertain. |
+| `outcome` | Local close, disconnect, gap, `local_delivery_incomplete`, `close_unconfirmed`, `tty_close_failed` or `delivery_unknown`. Check `reception_gaps` and individual stages even when the final outcome is uncertain. |
 
 ### Interpret a delayed reply
 

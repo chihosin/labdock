@@ -41,7 +41,7 @@ class Admin(unittest.TestCase):
             try:
                 self.address = json.loads(proc.stdout.readline())["endpoint"]
                 self.assertEqual(self.socket.stat().st_mode & 0o777, 0o600)
-                yield
+                yield proc
             finally:
                 proc.terminate()
                 self.assertEqual(proc.wait(5), 0)

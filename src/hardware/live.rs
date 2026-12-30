@@ -443,14 +443,21 @@ async fn close_serial(
     lease: Lease,
     close: impl FnOnce(bool) -> io::Result<()> + Send + 'static,
 ) -> io::Result<()> {
+    use serial::trace::{Direction::Tx, Stage, mark};
     // Even O_NONBLOCK TTYs can wait for the driver to drain on final close.
     // Hold the lease until the worker has restored and dropped the port.
-    tokio::task::spawn_blocking(move || close(lease.withdraw_cdc())).await?
+    mark(Tx, Stage::TtyClosing, 0, None);
+    let result = tokio::task::spawn_blocking(move || close(lease.withdraw_cdc())).await?;
+    if result.is_err() {
+        mark(Tx, Stage::TtyCloseFailed, 0, None);
+    }
+    mark(Tx, Stage::LeaseReleased, 0, None);
+    result
 }
 
 #[tokio::test]
 async fn slow_tty_close_keeps_lease_without_blocking_other_clients() {
-    let registry = Registry::new(Some(&["board".into()]));
+    let registry = Registry::new(Some(&["board".into(), "other".into()]));
     let lease = registry.acquire("board", "first", "serial").unwrap();
     let (started, ready) = tokio::sync::oneshot::channel();
     let (finish, wait) = std::sync::mpsc::channel();
@@ -463,6 +470,7 @@ async fn slow_tty_close_keeps_lease_without_blocking_other_clients() {
     }));
     ready.await.unwrap();
     assert!(registry.acquire("board", "next", "serial").is_err());
+    let _other = registry.acquire("other", "next", "serial").unwrap();
     finish.send(()).unwrap();
     closing.await.unwrap().unwrap();
     assert!(registry.acquire("board", "next", "serial").is_ok());

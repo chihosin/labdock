@@ -484,6 +484,27 @@ mod transfer_tests {
 }
 
 #[test]
+fn stale_serial_cleanup_cannot_release_the_next_owner() {
+    let registry = Registry::new(Some(&["serial-00".into()]));
+    let first = registry.acquire("serial-00", "same", "serial").unwrap();
+    let stale = Lease {
+        hold: None,
+        registry: registry.clone(),
+        coordinated: false,
+        id: first.id.clone(),
+        token: first.token,
+    };
+    drop(first);
+    let current = registry.acquire("serial-00", "same", "serial").unwrap();
+    stale.record(1, 1);
+    drop(stale);
+    assert!(registry.acquire("serial-00", "other", "serial").is_err());
+    assert_eq!(registry.list()[0]["traffic"]["rx_bytes"], 0);
+    drop(current);
+    assert!(registry.acquire("serial-00", "other", "serial").is_ok());
+}
+
+#[test]
 fn auto_reconciles_hotplug_without_replacing_owners_or_pauses() {
     let mut r = Registry::new(Some(&[]));
     r.automatic = true;
