@@ -308,6 +308,9 @@ fresh identity for the next open.
 
 ### Delivery under pressure
 
+Use [serial timing reports](protocol/serial-timing.md) to compare the UART,
+network, and local writes for one direct bridge connection.
+
 TCP to UART uses bounded write credit. When the queue fills, stop reading
 TCP. For UART to TCP, use negotiated hardware flow control where supported.
 Start throttling before the queue fills. Size the remaining headroom from

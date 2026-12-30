@@ -1,4 +1,5 @@
 pub mod control;
+pub(crate) mod trace;
 use crate::{registry::Lease, service::error, wire};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -6,6 +7,7 @@ use std::io;
 use tokio::io::{AsyncRead, AsyncWrite};
 #[cfg(test)]
 use tokio::net::TcpStream;
+use trace::Direction::{Rx, Tx};
 
 pub fn valid(settings: &Value) -> bool {
     settings.as_object().is_some_and(|obj| {
@@ -113,10 +115,10 @@ pub async fn echo(
         .cloned()
         .unwrap_or_else(|| json!({}));
     if !valid(&settings) || request.get("close_on_gap").is_some_and(|v| !v.is_boolean()) {
-        return wire::send(stream, &error("invalid")).await;
+        return trace::send(stream, &error("invalid")).await;
     }
-    wire::send(stream,&json!({"v":1,"event":"ready","controller":request["controller"],"interface":request["interface"]})).await?;
-    wire::send(
+    trace::send(stream,&json!({"v":1,"event":"ready","controller":request["controller"],"interface":request["interface"]})).await?;
+    trace::send(
         stream,
         &json!({"v":1,"event":"state","state":"connected","settings":settings}),
     )
@@ -125,27 +127,34 @@ pub async fn echo(
         let msg = tokio::select! {
             biased;
             _=gap.changed()=>{
-                return wire::send(stream,&json!({"v":1,"event":"state","state":"waiting",
+                return trace::send(stream,&json!({"v":1,"event":"state","state":"waiting",
                     "reason":"fixture disconnected","reception_gap":true})).await
             },
-            msg=wire::receive(stream,45)=>msg?,
+            msg=trace::receive(stream,45)=>msg?,
         };
         let ack = json!({"v":1,"event":"ack","id":msg["id"]});
         match msg["op"].as_str() {
             Some("write") => {
                 let Some(bytes) = payload(&msg) else {
-                    return wire::send(stream, &error("protocol")).await;
+                    return trace::send(stream, &error("protocol")).await;
                 };
                 let len = bytes.len() as u64;
+                trace::mark(
+                    Tx,
+                    trace::Stage::WriteReady,
+                    bytes.len(),
+                    msg["id"].as_u64(),
+                );
                 lease.record(len, 0);
-                wire::send(stream, &ack).await?;
+                trace::send(stream, &ack).await?;
                 if len > 0 {
-                    wire::send(stream, &json!({"v":1,"event":"data","data":msg["data"]})).await?;
+                    trace::mark(Rx, trace::Stage::FixtureEcho, bytes.len(), None);
+                    trace::send(stream, &json!({"v":1,"event":"data","data":msg["data"]})).await?;
                     lease.record(0, len);
                 }
             }
             Some("purge") if matches!(msg["buffers"].as_u64(), Some(1..=3)) => {
-                wire::send(stream, &ack).await?
+                trace::send(stream, &ack).await?
             }
             Some("control") if msg["id"].is_string() || msg["id"].is_u64() => {
                 let report = control::run(&msg["control"], false, |patch| {
@@ -157,18 +166,18 @@ pub async fn echo(
                 match report {
                     Ok(mut report) => {
                         report["simulated"] = json!(true);
-                        wire::send(
+                        trace::send(
                             stream,
                             &json!({"v":1,"event":"ack","id":msg["id"],"control":report}),
                         )
                         .await?;
                     }
-                    Err(code) => return wire::send(stream, &error(code)).await,
+                    Err(code) => return trace::send(stream, &error(code)).await,
                 }
             }
             Some("configure") => {
                 if !valid(&msg["settings"]) {
-                    return wire::send(stream, &error("invalid")).await;
+                    return trace::send(stream, &error("invalid")).await;
                 }
                 for (k, v) in msg["settings"].as_object().unwrap() {
                     settings[k] = v.clone()
@@ -177,11 +186,11 @@ pub async fn echo(
                 if control::has_lines(&msg["settings"]) {
                     reply["settings"] = settings.clone();
                 }
-                wire::send(stream, &reply).await?;
+                trace::send(stream, &reply).await?;
             }
-            Some("ping") => wire::send(stream, &json!({"v":1,"event":"pong"})).await?,
+            Some("ping") => trace::send(stream, &json!({"v":1,"event":"pong"})).await?,
             Some("close") => return Ok(()),
-            _ => return wire::send(stream, &error("protocol")).await,
+            _ => return trace::send(stream, &error("protocol")).await,
         }
     }
 }
@@ -209,7 +218,7 @@ pub async fn forward(
     let mut check = tokio::time::interval(Duration::from_secs(1));
     let gap = json!({"v":1,"event":"state","state":"waiting","reception_gap":true,"reason":"device lost"});
     loop {
-        let incoming = wire::receive(&mut rx, 45);
+        let incoming = trace::receive(&mut rx, 45);
         tokio::pin!(incoming);
         let msg = loop {
             tokio::select! {
@@ -220,51 +229,58 @@ pub async fn forward(
                     }
                 }=>{
                     let confirm=paused.map_err(|_|wire::invalid())?;
-                    if !valid(){return wire::send(&mut tx,&gap).await;}
-                    wire::send(&mut tx,&json!({"v":1,"event":"state","state":"paused","reason":"programming","reception_gap":true})).await?;
+                    if !valid(){return trace::send(&mut tx,&gap).await;}
+                    trace::send(&mut tx,&json!({"v":1,"event":"state","state":"paused","reason":"programming","reception_gap":true})).await?;
                     monitor.as_mut().unwrap().confirm=Some(confirm);
                     return Ok(());
                 }
                 result=&mut incoming=>break result?,
                 _=check.tick()=>{
-                    if !valid(){return wire::send(&mut tx,&gap).await}
+                    if !valid(){return trace::send(&mut tx,&gap).await}
                     if let Some(initial)=overflow && crate::hardware::overruns(port.get_ref())!=Some(initial) {
-                        return wire::send(&mut tx,&json!({"v":1,"event":"state","state":"waiting","reception_gap":true,"reason":"overrun or counter lost"})).await;
+                        return trace::send(&mut tx,&json!({"v":1,"event":"state","state":"waiting","reception_gap":true,"reason":"overrun or counter lost"})).await;
                     }
                 },
-                result=port.async_io(Interest::READABLE, |mut f| f.read(&mut bytes))=>{
-                    let Ok(n @ 1..)=result else{return wire::send(&mut tx,&gap).await};
+                result=port.async_io(Interest::READABLE, |mut f| {
+                    trace::mark(Rx, trace::Stage::SerialReady, 0, None);
+                    f.read(&mut bytes)
+                })=>{
+                    let Ok(n @ 1..)=result else{return trace::send(&mut tx,&gap).await};
+                    trace::mark(Rx, trace::Stage::SerialRead, n, None);
                     lease.record(0,n as u64);
-                    wire::send(&mut tx,&json!({"v":1,"event":"data","data":STANDARD.encode(&bytes[..n])})).await?;
+                    trace::send(&mut tx,&json!({"v":1,"event":"data","data":STANDARD.encode(&bytes[..n])})).await?;
                 }
             }
         };
         if monitor.is_some() && !matches!(msg["op"].as_str(), Some("close" | "ping")) {
-            return wire::send(&mut tx, &error("read_only")).await;
+            return trace::send(&mut tx, &error("read_only")).await;
         }
         if matches!(msg["op"].as_str(), Some("configure" | "purge" | "control")) {
             if !lease.withdraw_cdc() {
                 let mut busy = error("busy");
                 busy["id"] = msg["id"].clone();
-                wire::send(&mut tx, &busy).await?;
+                trace::send(&mut tx, &busy).await?;
                 continue;
             }
             if !valid() {
-                return wire::send(&mut tx, &gap).await;
+                return trace::send(&mut tx, &gap).await;
             }
         }
         match msg["op"].as_str() {
             Some("close") => return Ok(()),
-            Some("ping") => wire::send(&mut tx, &json!({"v":1,"event":"pong"})).await?,
+            Some("ping") => trace::send(&mut tx, &json!({"v":1,"event":"pong"})).await?,
             Some("write")
                 if msg.get("id").is_none() || msg["id"].is_string() || msg["id"].is_u64() =>
             {
                 let Some(data) = payload(&msg) else {
-                    return wire::send(&mut tx, &error("protocol")).await;
+                    return trace::send(&mut tx, &error("protocol")).await;
                 };
+                let id = msg["id"].as_u64();
+                trace::mark(Tx, trace::Stage::WriteReady, data.len(), id);
                 if !valid() {
-                    return wire::send(&mut tx, &gap).await;
+                    return trace::send(&mut tx, &gap).await;
                 }
+                trace::mark(Tx, trace::Stage::SerialWrite, data.len(), id);
                 let submit = async {
                     let mut pending = data.as_slice();
                     while !pending.is_empty() {
@@ -274,6 +290,7 @@ pub async fn forward(
                         if n == 0 {
                             return Err(io::ErrorKind::WriteZero.into());
                         }
+                        trace::progress(Tx, trace::Stage::SerialPartial, n, pending.len(), id);
                         pending = &pending[n..];
                         lease.record(n as u64, 0);
                     }
@@ -283,9 +300,11 @@ pub async fn forward(
                     tokio::time::timeout(Duration::from_secs(15), submit).await,
                     Ok(Ok(()))
                 ) {
-                    return wire::send(&mut tx, &error("delivery_unknown")).await;
+                    trace::mark(Tx, trace::Stage::WriteError, data.len(), id);
+                    return trace::send(&mut tx, &error("delivery_unknown")).await;
                 }
-                wire::send(&mut tx, &json!({"v":1,"event":"ack","id":msg["id"]})).await?;
+                trace::mark(Tx, trace::Stage::SerialWritten, data.len(), id);
+                trace::send(&mut tx, &json!({"v":1,"event":"ack","id":msg["id"]})).await?;
             }
             Some("purge") if msg["id"].is_u64() => {
                 use std::os::fd::AsRawFd;
@@ -293,22 +312,22 @@ pub async fn forward(
                     Some(1) => libc::TCIFLUSH,
                     Some(2) => libc::TCOFLUSH,
                     Some(3) => libc::TCIOFLUSH,
-                    _ => return wire::send(&mut tx, &error("invalid")).await,
+                    _ => return trace::send(&mut tx, &error("invalid")).await,
                 };
                 if !valid() || unsafe { libc::tcflush(port.get_ref().as_raw_fd(), queue) } != 0 {
-                    return wire::send(&mut tx, &error("purge_failed")).await;
+                    return trace::send(&mut tx, &error("purge_failed")).await;
                 }
-                wire::send(&mut tx, &json!({"v":1,"event":"ack","id":msg["id"]})).await?;
+                trace::send(&mut tx, &json!({"v":1,"event":"ack","id":msg["id"]})).await?;
             }
             Some("control") if msg["id"].is_string() || msg["id"].is_u64() => {
                 let report = control::run(&msg["control"], native, &mut configure).await;
                 let Ok(report) = report else {
-                    return wire::send(&mut tx, &error(report.unwrap_err())).await;
+                    return trace::send(&mut tx, &error(report.unwrap_err())).await;
                 };
                 if !valid() {
-                    return wire::send(&mut tx, &gap).await;
+                    return trace::send(&mut tx, &gap).await;
                 }
-                wire::send(
+                trace::send(
                     &mut tx,
                     &json!({"v":1,"event":"ack","id":msg["id"],"control":report}),
                 )
@@ -316,22 +335,22 @@ pub async fn forward(
             }
             Some("configure") if msg["id"].is_string() || msg["id"].is_u64() => {
                 if !valid() {
-                    return wire::send(&mut tx, &gap).await;
+                    return trace::send(&mut tx, &gap).await;
                 }
                 let settings = match configure(&msg["settings"]) {
                     Ok(settings) => settings,
-                    Err(code) => return wire::send(&mut tx, &error(code)).await,
+                    Err(code) => return trace::send(&mut tx, &error(code)).await,
                 };
                 if !valid() {
-                    return wire::send(&mut tx, &gap).await;
+                    return trace::send(&mut tx, &gap).await;
                 }
                 let mut reply = json!({"v":1,"event":"ack","id":msg["id"]});
                 if control::has_lines(&msg["settings"]) {
                     reply["settings"] = settings;
                 }
-                wire::send(&mut tx, &reply).await?;
+                trace::send(&mut tx, &reply).await?;
             }
-            _ => return wire::send(&mut tx, &error("protocol")).await,
+            _ => return trace::send(&mut tx, &error("protocol")).await,
         }
     }
 }

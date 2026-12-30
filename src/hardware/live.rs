@@ -418,7 +418,11 @@ pub async fn handle(
         let reply = debug::run(&mut link, request, instance, registry, grants, endpoints).await;
         return link.write(&reply).await;
     }
-    serial_session(stream, request, instance, registry, grants, endpoints).await
+    serial::trace::Capture::new(stream, &request, "server")
+        .run(serial_session(
+            stream, request, instance, registry, grants, endpoints,
+        ))
+        .await
 }
 
 pub(crate) async fn console(

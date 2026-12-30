@@ -119,15 +119,15 @@ pub(super) async fn serve(mut local: TcpStream, mut remote: TcpStream) -> Result
     // Request binary in both directions. pySerial also offers option 44.
     local.write_all(&[IAC, 251, 0, IAC, 253, 0]).await?;
     let result: Result<()> = async { loop {
-        let receive = wire::receive(&mut rx, 45);
+        let receive = trace::receive(&mut rx, 45);
         tokio::pin!(receive);
         let frame = loop {
             while pending.is_none() && !queue.is_empty() {
                 let (request, reply) = match queue.pop_front().unwrap() {
-                    Part::Data(bytes) => (
-                        Some(json!({"op":"write","data":STANDARD.encode(bytes)})),
-                        vec![],
-                    ),
+                    Part::Data(bytes) => {
+                        trace::mark(Tx,trace::Stage::WriteBuilt,bytes.len(),Some(seq+1));
+                        (Some(json!({"op":"write","data":STANDARD.encode(bytes)})), vec![])
+                    },
                     Part::Command(payload) => command(&payload)?,
                     Part::Option(kind, option) => {
                         let response = match (kind, option) {
@@ -146,7 +146,8 @@ pub(super) async fn serve(mut local: TcpStream, mut remote: TcpStream) -> Result
                     req["id"] = json!(seq);
                     req["v"] = json!(1);
                     pending = Some(reply);
-                    wire::send(&mut tx, &req).await?;
+                    trace::queue(1,0,queue.len());
+                    trace::send(&mut tx, &req).await?;
                     deadline = tokio::time::Instant::now() + Duration::from_secs(15);
                 } else {
                     timeout(Duration::from_secs(5), local.write_all(&reply)).await??;
@@ -155,13 +156,15 @@ pub(super) async fn serve(mut local: TcpStream, mut remote: TcpStream) -> Result
             tokio::select! {
                 result=&mut receive=>break result?,
                 _=tokio::time::sleep_until(deadline),if pending.is_some()=>return Err("delivery_unknown".into()),
-                _=heartbeat.tick()=>wire::send(&mut tx,&json!({"op":"ping","v":1})).await?,
+                _=heartbeat.tick()=>trace::send(&mut tx,&json!({"op":"ping","v":1})).await?,
                 _=term.recv()=>return Ok(()),
                 _=stop.recv()=>return Ok(()),
                 n=local.read(&mut block), if pending.is_none()=>{
                     let n=n?;
                     if n==0{return Ok(());}
+                    trace::mark(Tx,trace::Stage::LocalRead,n,None);
                     parser.feed(&block[..n],&mut queue)?;
+                    trace::queue(0,0,queue.len());
                 }
             }
         };
@@ -169,10 +172,12 @@ pub(super) async fn serve(mut local: TcpStream, mut remote: TcpStream) -> Result
             Some("pong") => (),
             Some("data") => {
                 let bytes = STANDARD.decode(frame["data"].as_str().ok_or("missing data")?)?;
-                timeout(Duration::from_secs(5), local.write_all(&escape(&bytes))).await??;
+                trace::mark(Rx,trace::Stage::DataReady,bytes.len(),None);
+                trace::local(&mut local,&escape(&bytes),5).await?;
             }
             Some("ack") if frame["id"] == seq => {
                 let reply = pending.take().ok_or("unexpected ACK")?;
+                trace::ack(seq,deadline - Duration::from_secs(15));
                 timeout(Duration::from_secs(5), local.write_all(&reply)).await??;
             }
             Some("error") if frame["code"] != "delivery_unknown" => {pending = None; return Err(frame.to_string().into())},
@@ -180,7 +185,11 @@ pub(super) async fn serve(mut local: TcpStream, mut remote: TcpStream) -> Result
         }
     }}.await;
     if pending.is_some() {
+        trace::mark(Tx, trace::Stage::DeliveryUnknown, 0, None);
         return Err("delivery_unknown".into());
+    }
+    if result.is_ok() {
+        trace::mark(Tx, trace::Stage::Closed, 0, None);
     }
     result
 }

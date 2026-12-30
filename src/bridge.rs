@@ -2,6 +2,10 @@ mod rfc2217;
 use crate::{
     Result,
     network::{connect, request},
+    serial::trace::{
+        self,
+        Direction::{Rx, Tx},
+    },
     wire,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -145,6 +149,9 @@ impl Bridge {
             None
         };
         let mut remote = connect(address).await?;
+        if serial {
+            trace::identify(&mut msg);
+        }
         wire::send(&mut remote, &msg).await?;
         let ready = wire::receive(&mut remote, 30).await?;
         if ready["event"] != "ready" {
@@ -157,7 +164,9 @@ impl Bridge {
             }
         }
         if let Some(client) = telnet {
-            return rfc2217::serve(client, remote).await;
+            return trace::Capture::new(&remote, &msg, "rfc2217")
+                .run(rfc2217::serve(client, remote))
+                .await;
         }
         if let Some(listener) = listener {
             println!(
@@ -169,12 +178,16 @@ impl Bridge {
                 local.set_nodelay(true)?;
                 Ok(local)
             };
-            pipe(accept, remote, serial).await
+            trace::Capture::new(&remote, &msg, "tcp")
+                .run(pipe(accept, remote, serial))
+                .await
         } else {
             let (master, slave) = SerialStream::pair()?;
             let path = slave.name().ok_or("PTY has no slave name")?;
             println!("{}", json!({"path":path,"controller":controller}));
-            pipe(std::future::ready(Ok(master)), remote, true).await
+            trace::Capture::new(&remote, &msg, "pty")
+                .run(pipe(std::future::ready(Ok(master)), remote, true))
+                .await
         }
     }
 }
@@ -197,7 +210,7 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let result:Result<()>=async {
         loop{
-            let incoming=wire::receive(&mut rx,45);
+            let incoming=trace::receive(&mut rx,45);
             tokio::pin!(incoming);
             let msg=loop{
                 tokio::select!{
@@ -205,11 +218,11 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
                     _=term.recv()=>return Ok(()),
                     _=interrupt.recv()=>return Ok(()),
                     _=tick.tick()=>{
-                        wire::send(&mut tx,&json!({"v":1,"op":"ping"})).await?;
+                        trace::send(&mut tx,&json!({"v":1,"op":"ping"})).await?;
                     },
                     opened=&mut open, if local.is_none()=>{
                         let mut socket=opened?;
-                        timeout(Duration::from_secs(15),socket.write_all(&buffered)).await??;
+                        if !buffered.is_empty(){trace::local(&mut socket,&buffered,15).await?;}
                         buffered.clear();
                         local=Some(socket);
                     }
@@ -217,8 +230,13 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
                         let n=n?;
                         if n==0{return Ok(())}
                         seq+=1;
-                        if serial{pending.insert(seq,tokio::time::Instant::now());}
-                        wire::send(&mut tx,&json!({"v":1,"op":"write","id":seq,"data":STANDARD.encode(&block[..n])})).await?;
+                        if serial{
+                            pending.insert(seq,tokio::time::Instant::now());
+                            trace::mark(Tx,trace::Stage::LocalRead,n,None);
+                            trace::mark(Tx,trace::Stage::WriteBuilt,n,Some(seq));
+                            trace::queue(pending.len(),0,0);
+                        }
+                        trace::send(&mut tx,&json!({"v":1,"op":"write","id":seq,"data":STANDARD.encode(&block[..n])})).await?;
                     }
                 }
             };
@@ -227,15 +245,18 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
                 Some("detached") if !serial=>return Ok(()),
                 Some("ack") if serial=>{
                     let id=msg["id"].as_u64().ok_or("invalid ack")?;
-                    if pending.remove(&id).is_none(){return Err("unexpected ack".into())}
+                    let sent=pending.remove(&id).ok_or("unexpected ack")?;
+                    trace::ack(id,sent);
                 }
                 Some("data")=>{
                     let field=msg["data"].as_str().filter(|s|s.len()<=65536).ok_or("invalid data")?;
                     let data=STANDARD.decode(field)?;
+                    trace::mark(Rx,trace::Stage::DataReady,data.len(),None);
                     if let Some(socket)=local.as_mut(){
-                        timeout(Duration::from_secs(15),socket.write_all(&data)).await??;
+                        trace::local(socket,&data,15).await?;
                     } else if buffered.len()+data.len()<=65536 {
                         buffered.extend_from_slice(&data);
+                        trace::queue(0,buffered.len(),0);
                     } else {
                         return Err("bridge input overflow before local connection".into());
                     }
@@ -248,7 +269,11 @@ async fn pipe<L: AsyncRead + AsyncWrite + Unpin>(
         }
     }.await;
     if !pending.is_empty() {
+        trace::mark(Tx, trace::Stage::DeliveryUnknown, 0, None);
         return Err("delivery_unknown".into());
+    }
+    if result.is_ok() {
+        trace::mark(Tx, trace::Stage::Closed, 0, None);
     }
     result
 }

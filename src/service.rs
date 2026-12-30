@@ -307,13 +307,14 @@ async fn handle(
                 let owner = request["controller"].as_str().unwrap_or("");
                 match service.endpoints.acquire(id, owner, "serial") {
                     Ok(lease) => {
-                        return serial::echo(
-                            &mut stream,
-                            &request,
-                            lease,
-                            service.gaps.subscribe(),
-                        )
-                        .await;
+                        return serial::trace::Capture::new(&stream, &request, "server")
+                            .run(serial::echo(
+                                &mut stream,
+                                &request,
+                                lease,
+                                service.gaps.subscribe(),
+                            ))
+                            .await;
                     }
                     Err(code) => error(code),
                 }
