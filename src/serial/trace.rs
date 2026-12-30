@@ -450,3 +450,6 @@ pub(super) fn progress(
 pub(crate) fn ack(id: u64, sent: tokio::time::Instant) {
     update(|s| s.record(Tx, Ack, 0, Some(id), sent.elapsed().as_micros() as u64));
 }
+
+#[cfg(test)]
+mod tests;
