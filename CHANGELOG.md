@@ -1,11 +1,26 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
 
-- Add opt-in QUIC for paired serial bridges, a local LuCI switch, and
-  per-connection transport diagnostics. Official packages include QUIC.
-  New hosts keep it disabled until the operator enables it. Existing
-  profiles and task receipts keep their formats.
+- Choose `auto`, `tcp` or `quic` with `labdock bridge serial --transport`.
+  Official builds include QUIC. Hosts keep it off by default. Enable it
+  in LuCI or with `--serial-quic` on a headless host.
+- In auto mode, a paired bridge uses TCP when the host offers no QUIC
+  or the UDP probe stays silent for 500 ms. Authentication errors stop
+  the attempt. A bridge never switches transports after sending the
+  serial request.
+- After the first local input, closing the PTY interrupts blocked output.
+  A stop signal also interrupts the write. The bridge reports
+  `local_delivery_incomplete` for undelivered output or `delivery_unknown`
+  if a serial acknowledgement is still pending.
+- QUIC bridges wait up to one second for the peer to acknowledge the end
+  of the stream. If the bridge reports `close_unconfirmed`, check fresh
+  inventory before reopening the port.
+- Set `LABDOCK_SERIAL_TRACE` to a private directory to collect bounded
+  [connection diagnostics](engineering/protocol/serial-timing.md) for
+  PTY, raw TCP and RFC 2217 bridges.
+- Pairing, discovery and shared consoles still use TCP. Existing profiles
+  and task receipts keep their formats.
 
 ## v0.1.0
 

@@ -34,7 +34,7 @@ New installs default to Stable. To try a development build, append
 successful main builds. Nightly is built daily at 02:23 UTC+8. Switch with
 `labdock update --channel main`, `--channel nightly` or `--channel stable`.
 An explicit switch can downgrade. Plain `labdock update` follows the
-installed channel and never downgrades. Use `labdock update --version 0.1.0`
+installed channel and never downgrades. Use `labdock update --version 0.2.0`
 to select a published tag, after checking state compatibility. A desktop
 host keeps running its old executable until you restart it when idle.
 The OpenWrt installer refuses to replace a busy owner. For automation,
