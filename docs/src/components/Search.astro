@@ -5,6 +5,7 @@ import Terminal from "@lucide/astro/icons/terminal";
 import Cpu from "@lucide/astro/icons/cpu";
 import ClipboardClock from "@lucide/astro/icons/clipboard-clock";
 import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import { hasGuide } from "../../site.config.mjs";
 import "../styles/search.css";
 
 interface Props { zh: boolean; prefix: string }
@@ -14,7 +15,7 @@ const links = [
   { icon: Terminal, label: "CLI", path: "/docs/cli/" },
   { icon: Cpu, label: zh ? "硬件支持" : "Supported hardware", path: "/docs/hardware/" },
   { icon: ClipboardClock, label: zh ? "找回烧录结果" : "Recover a flash result", path: "/docs/recovery/" },
-];
+].filter(({ path }) => hasGuide(path.split("/")[2]));
 ---
 
 <Search />

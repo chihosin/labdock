@@ -1,18 +1,19 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import { satteri } from "@astrojs/markdown-satteri";
-import { site, base } from "./site.config.mjs";
+import { site, base, editionPath, hasGuide } from "./site.config.mjs";
 import { groups } from "./content.config.mjs";
 
 export default defineConfig({
   output: "static",
-  site, base,
+  site, base: base + editionPath,
   trailingSlash: "always",
   markdown: { processor: satteri({ features: { headingAttributes: true } }) },
   vite: { build: { assetsInlineLimit: 0 } },
   integrations: [
     starlight({
       title: "LabDock",
+      head: editionPath ? [{ tag: "meta", attrs: { name: "robots", content: "noindex" } }] : [],
       disable404Route: true,
       expressiveCode: { defaultProps: { wrap: true } },
       favicon: "/logo.svg",
@@ -30,10 +31,10 @@ export default defineConfig({
       },
       sidebar: groups.map(([label, zh, pages]) => ({
         label, translations: { "zh-CN": zh },
-        items: pages.map(([id, label, chinese]) => ({
+        items: pages.filter(([id]) => hasGuide(id)).map(([id, label, chinese]) => ({
           slug: id === "index" ? "docs" : "docs/" + id, label, translations: { "zh-CN": chinese },
         })),
-      })),
+      })).filter(group => group.items.length),
     }),
   ],
 });

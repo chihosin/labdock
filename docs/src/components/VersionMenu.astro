@@ -1,0 +1,94 @@
+---
+import Layers from "@lucide/astro/icons/layers";
+import ChevronDown from "@lucide/astro/icons/chevron-down";
+import Check from "@lucide/astro/icons/check";
+import { versions, editionPath, base } from "../../site.config.mjs";
+import { pageLocation } from "../paths";
+
+const { zh, route } = pageLocation(Astro.url.pathname);
+const guide = (zh ? "/zh-cn" : "") + route;
+const choices = versions.map(({ id, path: prefix, anchors }) => {
+  const section = anchors[guide];
+  const label = id === "main" ? (zh ? "开发版" : "Development") :
+    prefix ? (zh ? "历史稳定版" : "Previous stable") : (zh ? "最新稳定版" : "Latest stable");
+  const href = base + prefix + (section ? guide.slice(1) : (zh ? "zh-cn/docs/" : "docs/"));
+  return { id, href, label, current: editionPath === prefix, anchors: section?.join(" ") };
+});
+const current = choices.find(choice => choice.current);
+---
+{current && <nav class="doc-versions" aria-label={zh ? "文档版本" : "Documentation version"} data-pagefind-ignore>
+  <details>
+    <summary>
+      <Layers size={16} aria-hidden="true" />
+      <strong>{current.id}</strong>{current.label}
+      <ChevronDown size={16} aria-hidden="true" />
+    </summary>
+    <div class="choices">
+      {choices.map(choice => (
+        <a href={choice.href} data-version={choice.id} data-anchors={choice.anchors}
+           aria-current={choice.current ? "page" : undefined}>
+          <strong>{choice.id}</strong>{choice.label}
+          {choice.current && <Check size={17} aria-hidden="true" />}
+        </a>
+      ))}
+    </div>
+  </details>
+  {editionPath && <a href={choices[0].href} data-anchors={choices[0].anchors}>
+    {zh ? "查看最新稳定版" : "View latest stable"} →
+  </a>}
+</nav>}
+
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>(".doc-versions details");
+  if (menu) {
+    const links = document.querySelectorAll<HTMLAnchorElement>(".doc-versions a[data-anchors]");
+    const sync = () => {
+      for (const link of links) {
+        link.hash = link.dataset.anchors?.split(" ").includes(location.hash.slice(1)) ? location.hash : "";
+      }
+    };
+    sync();
+    window.addEventListener("hashchange", sync);
+    document.addEventListener("click", event => {
+      if (!menu.contains(event.target as Node)) menu.open = false;
+    });
+    menu.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      }
+    });
+    menu.addEventListener("focusout", event => {
+      if (!menu.contains(event.relatedTarget as Node)) menu.open = false;
+    });
+  }
+</script>
+
+<style>
+  .doc-versions {
+    display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem;
+    font-size: .88rem; line-height: 1.4; margin-bottom: 1rem;
+  }
+  details { position: relative; }
+  summary, .choices a {
+    display: flex; align-items: center; gap: .65rem; padding: .55rem .75rem;
+    color: var(--ink); cursor: pointer; text-decoration: none;
+  }
+  summary { background: var(--soft); border: var(--rule) solid var(--ink); list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  details[open] summary, summary:hover { background: var(--signal); }
+  details[open] summary :last-child { rotate: 180deg; }
+  strong { font: 600 .88rem var(--sl-font-mono); }
+  .choices {
+    position: absolute; top: 100%; left: 0; z-index: 5; width: max-content; min-width: 100%;
+    border: var(--rule) solid var(--ink); border-top: 0; background: var(--paper);
+    box-shadow: 3px 3px 0 var(--ink); max-height: 45dvh; overflow-y: auto;
+  }
+  .choices a { min-height: 2.75rem; }
+  .choices a + a { border-top: 1px solid var(--line); }
+  .choices a[aria-current] { background: var(--accent); }
+  .choices a:is(:hover, :focus-visible) { background: var(--signal-light); }
+  .choices strong { min-width: 4.25rem; }
+  .choices :global(svg) { margin-left: auto; }
+  nav > a { color: var(--brand); text-underline-offset: .22em; }
+</style>

@@ -48,3 +48,4 @@ window-labels.env
 /docs/node_modules/
 /docs/dist/
 /docs/public/notices.txt
+/docs/.versions-*/

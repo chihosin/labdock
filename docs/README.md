@@ -14,7 +14,27 @@ npm run build
 npm run preview
 ```
 
-Use `npm run dev` to edit pages. To exercise search, serve the production build with `npm run preview`. Only `dist/` is intended for hosting. The build includes the [project license](../LICENSE), [attribution](NOTICE.txt) and font licenses in `notices.txt`.
+Use `npm run dev` to edit the working copy. Use `npm run build` and `npm run preview` to test the version menu and search. Only `dist/` is intended for hosting. The build includes the [project license](../LICENSE), [attribution](NOTICE.txt) and font licenses in `notices.txt`.
+
+## Documentation versions
+
+| Edition | English | 简体中文 | Guide source |
+| --- | --- | --- | --- |
+| Latest stable | `/docs/` | `/zh-cn/docs/` | GitHub Latest tag |
+| Development | `/versions/main/docs/` | `/versions/main/zh-cn/docs/` | Current checkout |
+| Previous stable | `/versions/v0.1.0/docs/` | `/versions/v0.1.0/zh-cn/docs/` | Corresponding release tag |
+
+The [Pages workflow](../.github/workflows/pages.yml) reads published stable releases from GitHub and refreshes the site when a release is published. Each older stable release gets its own path. Drafts, prereleases and rolling builds are excluded. The Main guide tracks the branch and may be ahead of the latest published Main binary.
+
+The [builder](scripts/build.mjs) reads bilingual Markdown and screenshots from each tag and uses the current theme. It builds separate Pagefind indexes. The homepage and console lab are shared. [Version-specific links and commands](scripts/versions.mjs) pin source references to release tags, select Main for development and use the exact installer for archived releases. When changing installer examples, check all three editions in both languages.
+
+Local builds use the highest numeric stable tag available in the checkout. Without tags they preview the working copy alone. To reproduce a specific published set, fetch the tags and run the following from `docs/`.
+
+```sh
+STABLE_TAG=v0.2.0 STABLE_TAGS="v0.2.0 v0.1.0" npm run build
+```
+
+Switch versions on the serial bridge page at `#transport`. The menu preserves the language and section when present, drops missing sections and falls back to the localized guide index for missing pages. The v0.1.0 guide has no QUIC section. Search results should stay within the selected version and language.
 
 ## Verify the CLI examples
 
@@ -31,7 +51,7 @@ The [checker](scripts/check-cli.mjs) compares commands and flag names in the Eng
 - Add each guide to [the navigation](content.config.mjs) and both the [English](src/content/docs/docs/) and [Chinese](src/content/docs/zh-cn/docs/) collections. Use relative links and identical explicit heading anchors, including any targets of links from the homepage. Tests compare the navigation, anchors, fenced examples and link destinations.
 - Check the [project README](../README.md), [physical protocol](../engineering/protocol/physical.md) and installed command help when updating examples.
 - Both locales share the [English screenshots](public/screenshots/). Keep captions and alt text in the guide's language. Link to the full image and use a narrow LuCI capture for smaller screens. Use paths relative to the published page so project-path builds work.
-- The [homepage installer](src/components/Quick.astro) always uses [the public script](https://labdock.chihosin.ink/install.sh). Pages sets `STABLE_TAG` from GitHub Latest for the version badge. Without it, the badge shows that a stable release is pending. Preview a published badge locally with `SITE_URL=https://labdock.chihosin.ink/ STABLE_TAG=v0.1.0 npm run build`. Keep the installer commands identical in both builds and in the corresponding platform guides.
+- The [homepage installer](src/components/Quick.astro) always uses [the public script](https://labdock.chihosin.ink/install.sh). The version badge and the default guides use the same stable tag. Keep the installer commands identical on the homepage and in the latest stable platform guides.
 - The [home diagram](src/components/bench/Deployment.astro) links the workstation, bench, agent and dashboard guides. Keep deployment details on the overview page. Keep the [circuit artwork](src/components/bench/Circuit.astro) model-neutral and name supported targets in the guides.
 - The [console model](src/components/bench/sharing.ts) follows shared input in the physical protocol. The [board diagram](src/components/bench/Connection.astro) shows which terminal holds input. Keep the prompt and status line aligned with the [example firmware](../tools/lab/s3-shell/). The console lab at `/demo/` retains `#discover`, `#pair`, `#serial`, `#debug` and `#verify` as guide links.
 - [Workflow](src/components/Workflows.astro) headings open guides. The illustrations link to specific guide sections and replay on hover or focus. [Example prompts](src/components/AgentPrompts.astro) use illustrative replies. Check keyboard navigation, copying and localized guide links when changing them.
@@ -57,6 +77,6 @@ npm run build
 npm run preview
 ```
 
-Open `/labdock/` or `/labdock/zh-cn/`. Unset `SITE_URL` and rebuild to preview at the root. The [output checker](scripts/check-output.mjs) verifies local assets, links, section anchors, language switches, the two console roles and both Pagefind indexes. It also checks canonical URLs and the sitemap when the public URL is set.
+Open `/labdock/` or `/labdock/zh-cn/`. Unset `SITE_URL` and rebuild to preview at the root. The [output checker](scripts/check-output.mjs) verifies local assets, links, section anchors, language switches, the two console roles and both Pagefind indexes for each edition. It also checks canonical URLs and the sitemap when the public URL is set.
 
 The [Documentation site workflow](../.github/workflows/pages.yml) verifies relevant changes and deploys from main to [labdock.chihosin.ink](https://labdock.chihosin.ink/). Site updates can run while package distribution is paused. Only describe a development channel as available after checking its public index and matching release assets. The [distribution guide](../packaging/README.md) covers index recovery.

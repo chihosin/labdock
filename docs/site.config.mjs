@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 export function deployment(value) {
   if (!value) return { site: undefined, base: "/" };
   const url = new URL(value);
@@ -8,3 +10,11 @@ export function deployment(value) {
 }
 
 export const { site, base } = deployment(process.env.SITE_URL);
+
+/** @type {{ id: string, path: string, anchors: Record<string, string[]> }[]} */
+export const versions = process.env.DOCS_MANIFEST
+  ? JSON.parse(readFileSync(process.env.DOCS_MANIFEST, "utf8")) : [];
+export const editionPath = process.env.DOCS_PATH ?? "";
+export const home = zh => base + (zh ? "zh-cn/" : "");
+const current = versions.find(version => version.path === editionPath);
+export const hasGuide = slug => !current || (slug === "index" ? "/docs/" : "/docs/" + slug + "/") in current.anchors;

@@ -12,7 +12,7 @@
     "check": "astro check",
     "check:cli": "node scripts/check-cli.mjs",
     "test": "node --test tests/*.test.mjs",
-    "build": "astro build && node scripts/check-output.mjs",
+    "build": "node scripts/build.mjs",
     "preview": "astro preview --host 127.0.0.1",
     "prebuild": "node scripts/notices.mjs",
     "predev": "node scripts/notices.mjs"

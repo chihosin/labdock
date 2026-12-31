@@ -11,16 +11,18 @@ import ClipboardClock from "@lucide/astro/icons/clipboard-clock";
 import LayoutDashboard from "@lucide/astro/icons/layout-dashboard";
 import Menu from "@lucide/astro/icons/menu";
 import X from "@lucide/astro/icons/x";
-import { taskMenu, repository } from "../../content.config.mjs";
+import { taskMenu as tasks, repository } from "../../content.config.mjs";
+import { home, hasGuide } from "../../site.config.mjs";
 import { pageLocation, root } from "../paths";
 
 const { zh, route: path, prefix, other } = pageLocation(Astro.url.pathname);
+const taskMenu = tasks.filter(([id]) => hasGuide(id));
 const icons = { serial: Terminal, exchange: ScrollText, debug: Bug, firmware: Cpu, recovery: ClipboardClock, dashboard: LayoutDashboard };
 
 ---
 
 <nav class="topbar" aria-label={zh ? "主导航" : "Main"}>
-  <a class="brand" href={prefix + "/"}>
+  <a class="brand" href={home(zh)}>
     <img src={root + "/logo-horizontal.svg"} alt="LabDock" width="348" height="60" />
   </a>
   <div class="desktop-nav">
@@ -34,7 +36,7 @@ const icons = { serial: Terminal, exchange: ScrollText, debug: Bug, firmware: Cp
         })}
       </div>
     </details>
-    <a href={prefix + "/demo/"} aria-current={path.includes("/demo/") ? "true" : undefined}><Roll>{zh ? "串口体验" : "Console lab"}</Roll></a>
+    <a href={home(zh) + "demo/"} aria-current={path.includes("/demo/") ? "true" : undefined}><Roll>{zh ? "串口体验" : "Console lab"}</Roll></a>
     <a href={prefix + "/docs/cli/"}><Roll>CLI</Roll></a>
   </div>
   <div class="tools">
@@ -48,7 +50,7 @@ const icons = { serial: Terminal, exchange: ScrollText, debug: Bug, firmware: Cp
         <a href={prefix + "/docs/"}><Roll>{zh ? "文档" : "Docs"}</Roll></a>
         {taskMenu.map(([slug, en, cn]) => <a href={prefix + "/docs/" + slug + "/"}><Roll>{zh ? cn : en}</Roll></a>)}
         <a href={prefix + "/docs/start/"}><Roll>{zh ? "快速开始" : "Get started"}</Roll></a>
-        <a href={prefix + "/demo/"}><Roll>{zh ? "串口体验" : "Console lab"}</Roll></a>
+        <a href={home(zh) + "demo/"}><Roll>{zh ? "串口体验" : "Console lab"}</Roll></a>
         <a href={prefix + "/docs/cli/"}><Roll>CLI</Roll></a>
         <a href={repository}><Roll>GitHub</Roll></a>
       </div>

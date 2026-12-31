@@ -1,4 +1,5 @@
 ---
+import VersionMenu from "./VersionMenu.astro";
 import PageTitle from "@astrojs/starlight/components/PageTitle.astro";
 ---
-{Astro.locals.starlightRoute.entry.data.template !== "splash" && <PageTitle />}
+{Astro.locals.starlightRoute.entry.data.template !== "splash" && <><VersionMenu /><PageTitle /></>}
